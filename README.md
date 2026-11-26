@@ -5,7 +5,6 @@
 [![Next.js 16](https://img.shields.io/badge/Next.js-16-111827.svg)](https://nextjs.org/)
 [![React 19](https://img.shields.io/badge/React-19-087ea4.svg)](https://react.dev/)
 
-![产品经理猪有解｜开源 AI 工具与产品方法](./docs/images/brand-banner.png)
 
 一个面向各行业产品经理、设计师和产品团队的开源原型资产托管平台。
 
