@@ -10,6 +10,7 @@ import type {
 } from "@/lib/types";
 import { withBasePath } from "@/lib/app-path";
 import { DEFAULT_USER_STORAGE_QUOTA_BYTES } from "@/lib/storage-quota";
+import { isPrototypeEntryName } from "@/lib/prototype-entry";
 
 interface DemoStore {
   departments: Department[];
@@ -23,6 +24,8 @@ interface DemoStore {
   htmlFiles: Map<string, string | Uint8Array>;
   previewFiles: Map<string, Uint8Array>;
   sharePasswords: Map<string, string>;
+  currentVersions: Map<string, { version: number; uploadedAt: string; uploadedBy: string }>;
+  archivedVersions: Map<string, { version: number; uploadedAt: string; uploadedBy: string; project: PrototypeProject }[]>;
 }
 
 function createStore(): DemoStore {
@@ -272,6 +275,8 @@ function createStore(): DemoStore {
     htmlFiles: new Map(),
     previewFiles: new Map(),
     sharePasswords: new Map([["project-1", "prototype_demo"]]),
+    currentVersions: new Map(),
+    archivedVersions: new Map(),
   };
 }
 
@@ -280,6 +285,8 @@ declare global {
 }
 
 export const demoStore = globalThis.__prototypeDemoStore ?? createStore();
+demoStore.currentVersions ??= new Map();
+demoStore.archivedVersions ??= new Map();
 demoStore.users.forEach((user) => {
   user.storageQuotaBytes ??= DEFAULT_USER_STORAGE_QUOTA_BYTES;
 });
@@ -290,6 +297,29 @@ demoStore.projects.forEach((project) => {
 });
 if (process.env.NODE_ENV !== "production") globalThis.__prototypeDemoStore = demoStore;
 
+export function getDemoProjectStorageBytes(project: PrototypeProject) {
+  return (demoStore.archivedVersions.get(project.id) ?? []).reduce(
+    (total, version) => total + version.project.fileSize,
+    project.fileSize + project.previewSize,
+  );
+}
+
+export function removeDemoProject(project: PrototypeProject) {
+  const archives = demoStore.archivedVersions.get(project.id) ?? [];
+  for (const { htmlPath } of [project, ...archives.map((version) => version.project)]) {
+    const bundled = isPrototypeEntryName(htmlPath);
+    const root = bundled ? htmlPath.replace(/\/[^/]+$/, "") : htmlPath;
+    for (const key of demoStore.htmlFiles.keys()) {
+      if (key === htmlPath || (bundled && key.startsWith(`${root}/`))) demoStore.htmlFiles.delete(key);
+    }
+  }
+  demoStore.projects = demoStore.projects.filter((item) => item.id !== project.id);
+  demoStore.currentVersions.delete(project.id);
+  demoStore.archivedVersions.delete(project.id);
+  demoStore.previewFiles.delete(project.id);
+  demoStore.sharePasswords.delete(project.id);
+}
+
 export function resetDemoStore() {
   const fresh = createStore();
   demoStore.departments = fresh.departments;
@@ -297,6 +327,8 @@ export function resetDemoStore() {
   demoStore.categories = fresh.categories;
   demoStore.groups = fresh.groups;
   demoStore.projects = fresh.projects;
+  demoStore.currentVersions = fresh.currentVersions;
+  demoStore.archivedVersions = fresh.archivedVersions;
   demoStore.invitations = fresh.invitations;
   demoStore.loginLogs = fresh.loginLogs;
   demoStore.passwords = fresh.passwords;
@@ -315,7 +347,7 @@ export function getDemoStats(): PlatformStats {
     logins: demoStore.loginLogs.filter((item) => item.success).length,
     projects: demoStore.projects.length,
     storageBytes: demoStore.projects.reduce(
-      (total, project) => total + project.fileSize + project.previewSize,
+      (total, project) => total + getDemoProjectStorageBytes(project),
       0,
     ),
   };

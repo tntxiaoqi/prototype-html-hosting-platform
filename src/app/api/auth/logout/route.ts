@@ -3,7 +3,7 @@ import { withBasePath } from "@/lib/app-path";
 import { DEMO_SESSION_COOKIE } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { rejectInvalidOrigin } from "@/lib/security";
-import { SESSION_COOKIE } from "@/lib/session";
+import { authCookieRequiresSecureTransport, SESSION_COOKIE } from "@/lib/session";
 
 export async function POST(request: Request) {
   const originError = rejectInvalidOrigin(request);
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     path: "/",
     httpOnly: true,
     sameSite: "lax" as const,
-    secure: process.env.NODE_ENV === "production",
+    secure: authCookieRequiresSecureTransport(),
   };
   response.cookies.set(SESSION_COOKIE, "", expired);
   response.cookies.set(DEMO_SESSION_COOKIE, "", expired);

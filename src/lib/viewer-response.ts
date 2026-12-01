@@ -40,8 +40,8 @@ export function attachVisitorCookie(response: NextResponse, visitorId: string) {
   return response;
 }
 
-function withBasePath(html: string, basePath: string) {
-  if (/<base\s/i.test(html)) return html;
+function withBasePath(html: string, basePath: string, force = false) {
+  if (!force && /<base\s/i.test(html)) return html;
   const normalized = `/${basePath.replace(/^\/+|\/+$/g, "")}/`;
   const base = `<base href="${escapeHtml(normalized)}">`;
   return /<head(?:\s[^>]*)?>/i.test(html)
@@ -51,9 +51,9 @@ function withBasePath(html: string, basePath: string) {
 
 export function prototypeHtmlResponse(
   html: string,
-  options: { basePath: string; visitorId?: string },
+  options: { basePath: string; visitorId?: string; forceBase?: boolean },
 ) {
-  const response = new NextResponse(withBasePath(html, options.basePath), {
+  const response = new NextResponse(withBasePath(html, options.basePath, options.forceBase), {
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "private, no-store, max-age=0",

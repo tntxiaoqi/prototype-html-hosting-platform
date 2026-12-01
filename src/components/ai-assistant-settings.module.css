@@ -1,0 +1,50 @@
+.form {
+  display: grid;
+  gap: 16px;
+  max-width: 580px;
+  padding: 24px;
+  width: 100%;
+}
+
+.description,
+.details,
+.success {
+  margin: 0;
+}
+
+.description {
+  color: var(--text-muted, #64748b);
+}
+
+.details {
+  display: grid;
+  gap: 8px;
+}
+
+.details div {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.details dd {
+  font-weight: 600;
+  margin: 0;
+}
+
+.link {
+  color: var(--primary, #2563eb);
+  justify-self: start;
+  text-decoration: underline;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.success {
+  color: var(--success, #166534);
+}

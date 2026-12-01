@@ -1,0 +1,160 @@
+.panel:global(.page-panel) {
+  width: min(100%, 840px);
+  height: auto;
+  min-height: 0;
+}
+
+.body {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+
+.intro,
+.section p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.unavailable {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius);
+  background: var(--canvas);
+}
+
+.availabilityIcon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  border-radius: var(--radius);
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.unavailable strong {
+  color: var(--text-strong);
+}
+
+.unavailable p {
+  margin: 3px 0 0;
+  color: var(--text-muted);
+}
+
+.section {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.sectionHeader,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sectionHeader h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.active,
+.inactive {
+  padding: 0 6px;
+  border-radius: var(--radius);
+  font-size: 12px;
+}
+
+.active {
+  color: var(--success);
+  background: var(--success-surface);
+}
+
+.inactive {
+  color: var(--text-muted);
+  background: var(--canvas);
+}
+
+.tokenField {
+  position: relative;
+  flex: 1 1 225px;
+  min-width: 0;
+}
+
+.tokenField input {
+  padding-right: 39px;
+  font-family: ui-monospace, monospace;
+}
+
+.tokenField button {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  transform: translateY(-50%);
+}
+
+.selectors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.configFallback {
+  height: auto;
+  resize: vertical;
+  font-family: ui-monospace, monospace;
+}
+
+.section .success {
+  color: var(--success);
+}
+
+.error {
+  margin: 0;
+}
+
+.steps {
+  display: grid;
+  gap: 6px;
+  padding-inline-start: 20px;
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.steps code {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  justify-self: start;
+  color: var(--primary);
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 480px) {
+  .section {
+    padding: 12px;
+  }
+
+  .tokenField {
+    flex-basis: 100%;
+  }
+}

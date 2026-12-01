@@ -1,12 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   ChevronRight,
   Copy,
-  Download,
   Edit3,
   Eye,
   FileCode2,
@@ -26,6 +25,10 @@ import {
 } from "lucide-react";
 import { PlatformSelect, PlatformTreeSelect } from "@/components/platform-select";
 import { Pagination } from "@/components/pagination";
+import { ProjectActionBar, ProjectPreviewRetry } from "@/components/project-action-bar";
+import { ProjectFollowFeedback, useProjectFollows } from "@/components/project-follow";
+import { ProjectCollaborationSelect } from "@/components/project-multi-select";
+import { ProjectTagEditor, ProjectTagFilter, ProjectTagList } from "@/components/project-tags";
 import { SuccessMessage } from "@/components/success-message";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
@@ -37,13 +40,14 @@ import { copyText } from "@/lib/client-clipboard";
 import { withBasePath } from "@/lib/app-path";
 import { toDatetimeLocalValue } from "@/lib/datetime-local";
 import { formatShareDetails } from "@/lib/share-details";
+import { collectProjectTags } from "@/lib/project-tags";
 import {
   appendPrototypeUpload,
   FOLDER_PACKING_COMPLETE_PERCENT,
   uploadPrototypeForm,
   type PrototypeUploadProgress,
 } from "@/lib/prototype-upload-client";
-import type { BusinessCategory, PrototypeGroup, PrototypeProject } from "@/lib/types";
+import type { BusinessCategory, Department, PrototypeGroup, PrototypeProject } from "@/lib/types";
 
 type Dialog = "upload" | "edit" | "share" | "public" | "group" | null;
 type DeleteTarget = { type: "group"; item: PrototypeGroup } | { type: "project"; item: PrototypeProject };
@@ -69,11 +73,12 @@ function Modal({ title, children, onClose, footer, wide = false }: {
   footer: React.ReactNode;
   wide?: boolean;
 }) {
+  const titleId = useId();
   return (
     <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <section className={`modal${wide ? " modal-wide" : ""}`} role="dialog" aria-modal="true">
+      <section className={`modal${wide ? " modal-wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <header className="modal-header">
-          <h2 className="modal-title">{title}</h2>
+          <h2 className="modal-title" id={titleId}>{title}</h2>
           <button className="icon-button" type="button" title="关闭" onClick={onClose}><X size={18} /></button>
         </header>
         <div className="modal-body">{children}</div>
@@ -87,6 +92,8 @@ export function ProjectsWorkspace({
   initialProjects,
   initialGroups,
   categories,
+  departments,
+  ownerDepartmentId,
   demoUrl,
   storageBytes,
   storageLimitBytes,
@@ -94,6 +101,8 @@ export function ProjectsWorkspace({
   initialProjects: PrototypeProject[];
   initialGroups: PrototypeGroup[];
   categories: BusinessCategory[];
+  departments: Department[];
+  ownerDepartmentId: string;
   demoUrl: string;
   storageBytes: number;
   storageLimitBytes: number;
@@ -108,12 +117,15 @@ export function ProjectsWorkspace({
   const [cardPageSize, setCardPageSize] = useState(12);
   const [listPageSize, setListPageSize] = useState(20);
   const [search, setSearch] = useState("");
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [draftTags, setDraftTags] = useState<string[]>([]);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [activeProject, setActiveProject] = useState<PrototypeProject | null>(null);
   const [uploadSelection, setUploadSelection] = useState<PrototypeUploadSelection | null>(null);
   const [uploadProgress, setUploadProgress] = useState<PrototypeUploadProgress | null>(null);
   const [name, setName] = useState("");
   const [groupId, setGroupId] = useState<string>("");
+  const [collaborationDepartmentIds, setCollaborationDepartmentIds] = useState<string[]>([]);
   const [categoryId, setCategoryId] = useState<string>("");
   const [publicEnabled, setPublicEnabled] = useState(false);
   const [shareEnabled, setShareEnabled] = useState(false);
@@ -130,6 +142,7 @@ export function ProjectsWorkspace({
   const [message, setMessage] = useState("");
   const [mobileGroupsOpen, setMobileGroupsOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const follows = useProjectFollows();
 
   const pendingPreviewIds = projects
     .filter((project) => project.previewStatus === "pending")
@@ -194,6 +207,8 @@ export function ProjectsWorkspace({
     };
   }, [pendingPreviewIds]);
 
+  const tags = useMemo(() => collectProjectTags(projects), [projects]);
+  const activeTags = useMemo(() => selectedTags.filter((tag) => tags.includes(tag)), [selectedTags, tags]);
   const filteredProjects = useMemo(
     () => {
       const selectedIds = selectedGroup ? new Set([selectedGroup]) : null;
@@ -209,13 +224,14 @@ export function ProjectsWorkspace({
           });
         }
       }
-      return projects.filter((project) => {
-      const matchesGroup = !selectedIds || Boolean(project.groupId && selectedIds.has(project.groupId));
       const keyword = search.trim().toLowerCase();
-      return matchesGroup && (!keyword || project.name.toLowerCase().includes(keyword));
+      return projects.filter((project) => {
+        const matchesGroup = !selectedIds || Boolean(project.groupId && selectedIds.has(project.groupId));
+        return matchesGroup && project.name.toLowerCase().includes(keyword)
+          && activeTags.every((tag) => project.tags?.includes(tag));
       });
     },
-    [groups, projects, search, selectedGroup],
+    [activeTags, groups, projects, search, selectedGroup],
   );
   const pageSize = view === "card" ? cardPageSize : listPageSize;
   const pageCount = Math.max(1, Math.ceil(filteredProjects.length / pageSize));
@@ -240,6 +256,8 @@ export function ProjectsWorkspace({
     setActiveProject(project ?? null);
     setName(project?.name ?? "");
     setGroupId(project?.groupId ?? selectedGroup ?? "");
+    setCollaborationDepartmentIds([]);
+    setDraftTags([]);
     setUploadSelection(null);
     setUploadProgress(null);
     setError("");
@@ -250,6 +268,8 @@ export function ProjectsWorkspace({
     setActiveProject(project);
     setName(project.name);
     setGroupId(project.groupId ?? "");
+    setCollaborationDepartmentIds(project.collaborationDepartmentIds ?? []);
+    setDraftTags(project.tags ?? []);
     setDialog("edit");
   }
 
@@ -284,6 +304,10 @@ export function ProjectsWorkspace({
       await appendPrototypeUpload(form, uploadSelection, setUploadProgress);
       if (name.trim()) form.set("name", name.trim());
       if (groupId) form.set("groupId", groupId);
+      if (!updating) {
+        for (const id of collaborationDepartmentIds) form.append("collaborationDepartmentIds", id);
+        for (const tag of draftTags) form.append("tags", tag);
+      }
       const result = await uploadPrototypeForm<{ project: PrototypeProject }>(
         endpoint,
         form,
@@ -335,7 +359,7 @@ export function ProjectsWorkspace({
 
   async function saveEdit() {
     if (!activeProject) return;
-    const saved = await updateProject(activeProject, { name, groupId: groupId || null });
+    const saved = await updateProject(activeProject, { name, groupId: groupId || null, collaborationDepartmentIds, tags: draftTags });
     if (saved) setMessage("原型信息已保存");
   }
 
@@ -409,6 +433,7 @@ export function ProjectsWorkspace({
       setProjects((items) => items.filter((item) => item.id !== project.id));
       setDeleteTarget(null);
       setMessage("原型已删除");
+      router.refresh();
     }
     else {
       setDeleteTarget(null);
@@ -526,6 +551,18 @@ export function ProjectsWorkspace({
     });
   }
 
+  function renderActions(project: PrototypeProject) {
+    return <ProjectActionBar projectId={project.id} name={project.name} follows={follows} management={{
+      edit: () => openEdit(project),
+      update: () => openUpload(project),
+      publish: () => openPublic(project),
+      share: () => openShare(project),
+      download: () => window.location.assign(downloadUrl(project)),
+      remove: () => setDeleteTarget({ type: "project", item: project }),
+      message: setMessage,
+    }} />;
+  }
+
   return (
     <section className="projects-layout">
       <SuccessMessage message={message} onClose={() => setMessage("")} />
@@ -555,6 +592,7 @@ export function ProjectsWorkspace({
           <div className="projects-toolbar-actions">
             <button className="ui-button mobile-context-trigger" type="button" aria-controls="project-group-panel" aria-expanded={mobileGroupsOpen} onClick={() => setMobileGroupsOpen(true)}><PanelLeft size={16} />分组</button>
             <label className="search-box"><input className="ui-input" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="搜索原型名称" /><Search size={15} /></label>
+            <ProjectTagFilter options={tags} selected={activeTags} onChange={(next) => { setSelectedTags(next); setPage(1); }} />
             <span className="view-segment" aria-label="视图切换">
               <button className={view === "card" ? "is-active" : ""} type="button" title="卡片视图" onClick={() => { setView("card"); setPage(1); }}><Grid2X2 size={16} /></button>
               <button className={view === "list" ? "is-active" : ""} type="button" title="列表视图" onClick={() => { setView("list"); setPage(1); }}><List size={16} /></button>
@@ -564,17 +602,26 @@ export function ProjectsWorkspace({
         </header>
 
         {error && !dialog ? <div className="inline-error">{error}</div> : null}
+        <ProjectFollowFeedback state={follows} />
         <div className="projects-results">
         {filteredProjects.length === 0 ? (
           <div className="empty-state"><FileCode2 size={42} /><b>暂无原型</b><p>支持 HTML、ZIP、RAR 或项目文件夹</p><button className="ui-button ui-button-primary" type="button" onClick={() => openUpload()}><UploadCloud size={16} />上传原型</button></div>
         ) : view === "card" ? (
           <div className="prototype-grid">
             {pagedProjects.map((project, index) => (
-              <article className="prototype-card" key={project.id} role="link" tabIndex={0} aria-label={`打开原型 ${project.name}`} onClick={(event) => { if (!(event.target as HTMLElement).closest("a, button")) window.open(projectUrl(project), "_blank", "noopener,noreferrer"); }} onKeyDown={(event) => { if (event.key === "Enter") window.open(projectUrl(project), "_blank", "noopener,noreferrer"); }}>
-                <a className="prototype-preview" href={projectUrl(project)} target="_blank" rel="noreferrer">
-                  {project.previewUrl ? <Image src={project.previewUrl} alt={`${project.name}首页预览`} fill sizes="(max-width: 900px) 100vw, 360px" loading={index < 12 ? "eager" : "lazy"} unoptimized /> : <span className={`preview-loading${project.previewStatus === "failed" ? " is-failed" : ""}`}><LoaderCircle size={28} />{project.previewStatus === "failed" ? "预览图生成失败" : "预览图生成中"}</span>}
-                  <i><Eye size={14} />{project.visitCount}</i>
-                </a>
+              <article className="prototype-card" key={project.id}>
+                <div className="prototype-preview-shell">
+                  <a className="prototype-preview" href={projectUrl(project)} target="_blank" rel="noreferrer" aria-label={`打开原型 ${project.name}`}>
+                    {project.previewUrl ? <Image src={project.previewUrl} alt="" fill sizes="(max-width: 900px) 100vw, 360px" loading={index < 12 ? "eager" : "lazy"} unoptimized /> : (
+                      <span className={`preview-loading${project.previewStatus === "failed" ? " is-failed" : ""}`}>
+                        <LoaderCircle size={28} aria-hidden="true" />
+                        {project.previewStatus === "failed" ? "预览图生成失败" : "预览图生成中"}
+                      </span>
+                    )}
+                    <i><Eye size={14} />{project.visitCount}</i>
+                  </a>
+                  {project.previewStatus === "failed" && <ProjectPreviewRetry retry={() => void retryPreview(project)} />}
+                </div>
                 <div className="prototype-card-body">
                   <div className="prototype-title-row">
                     <a className="prototype-name" href={projectUrl(project)} target="_blank" rel="noreferrer" title={project.name}>{project.name}</a>
@@ -583,42 +630,71 @@ export function ProjectsWorkspace({
                       <span className={`status-tag${project.isPublic ? " status-tag-success" : ""}`}>{project.isPublic ? "已公开" : "未公开"}</span>
                     </span>
                   </div>
+                  <ProjectTagList tags={project.tags} />
                   <div className="prototype-meta"><span>{project.departmentName}</span><span>{formatDate(project.updatedAt)} 更新</span></div>
                 </div>
-                <div className={`prototype-actions${project.previewStatus === "failed" ? " is-dense" : ""}`}>
-                  <button type="button" title="编辑" aria-label="编辑" onClick={() => openEdit(project)}><Edit3 size={16} /><span className="action-label">编辑</span></button>
-                  <button type="button" title="更新" aria-label="更新" onClick={() => openUpload(project)}><RefreshCw size={16} /><span className="action-label">更新</span></button>
-                  <button type="button" title="公开" aria-label="公开" onClick={() => openPublic(project)}><Eye size={16} /><span className="action-label">公开</span></button>
-                  <button type="button" title="分享" aria-label="分享" onClick={() => openShare(project)}><Share2 size={16} /><span className="action-label">分享</span></button>
-                  <button type="button" title="下载原型" aria-label="下载原型" onClick={() => window.location.assign(downloadUrl(project))}><Download size={16} /><span className="action-label">下载</span></button>
-                  {project.previewStatus === "failed" ? <button type="button" title="重新生成预览图" aria-label="重新生成预览图" onClick={() => void retryPreview(project)}><RefreshCw size={16} /><span className="action-label">重试</span></button> : null}
-                  <button className="danger" type="button" title="删除原型" aria-label={`删除原型 ${project.name}`} onClick={() => setDeleteTarget({ type: "project", item: project })}><Trash2 size={16} /><span className="action-label">删除</span></button>
-                </div>
+                {renderActions(project)}
               </article>
             ))}
           </div>
         ) : (
           <div className="data-table-wrap"><table className="data-table project-table responsive-table"><thead><tr><th className="serial-column">序号</th><th>原型名称</th><th>分组</th><th>公开</th><th>分享</th><th>访问量</th><th>更新时间</th><th>操作</th></tr></thead><tbody>
-            {pagedProjects.map((project, index) => <tr key={project.id}><td>{(safePage - 1) * pageSize + index + 1}</td><td><a className="table-project-name" href={projectUrl(project)} target="_blank" rel="noreferrer"><span className="table-thumb">{project.previewUrl ? <Image src={project.previewUrl} alt="" fill sizes="64px" loading={index < 12 ? "eager" : "lazy"} unoptimized /> : <LoaderCircle className={project.previewStatus === "failed" ? "" : "preview-spinner"} size={18} />}</span><span>{project.name}<small>{project.previewUrl ? formatBytes(project.fileSize) : project.previewStatus === "failed" ? "预览图生成失败" : "预览图生成中"}</small></span></a></td><td>{groups.find((item) => item.id === project.groupId)?.name ?? "未分组"}</td><td><span className={`status-dot${project.isPublic ? " is-on" : ""}`}>{project.isPublic ? project.categoryName : "未公开"}</span></td><td>{project.shareEnabled ? <span className="table-share-cell"><a className="table-share-link" href={shareUrl(project)} target="_blank" rel="noreferrer" title={shareUrl(project)}><Share2 size={13} /><span>{shareUrl(project)}</span></a><button className="icon-button table-copy-share" type="button" title="复制分享链接和密码" onClick={() => void copyShare(project)}><Copy size={14} /></button></span> : <span className="status-dot">已关闭</span>}</td><td>{project.visitCount}</td><td>{formatDate(project.updatedAt)}</td><td><div className="table-actions"><button className="icon-button" title="编辑" onClick={() => openEdit(project)}><Edit3 size={16} /></button><button className="icon-button" title="更新" onClick={() => openUpload(project)}><RefreshCw size={16} /></button><button className="icon-button" title="公开" onClick={() => openPublic(project)}><Eye size={16} /></button><button className="icon-button" title="分享" onClick={() => openShare(project)}><Share2 size={16} /></button><button className="icon-button" title="下载原型" onClick={() => window.location.assign(downloadUrl(project))}><Download size={16} /></button>{project.previewStatus === "failed" ? <button className="icon-button" title="重新生成预览图" onClick={() => void retryPreview(project)}><RefreshCw size={16} /></button> : null}<button className="icon-button danger" title="删除" onClick={() => setDeleteTarget({ type: "project", item: project })}><Trash2 size={16} /></button></div></td></tr>)}
+            {pagedProjects.map((project, index) => (
+              <tr key={project.id}>
+                <td>{(safePage - 1) * pageSize + index + 1}</td>
+                <td>
+                  <a className="table-project-name" href={projectUrl(project)} target="_blank" rel="noreferrer">
+                    <span className="table-thumb">
+                      {project.previewUrl
+                        ? <Image src={project.previewUrl} alt="" fill sizes="64px" loading={index < 12 ? "eager" : "lazy"} unoptimized />
+                        : project.previewStatus === "failed"
+                          ? <FileCode2 size={18} aria-hidden="true" />
+                          : <LoaderCircle className="preview-spinner" size={18} aria-hidden="true" />}
+                    </span>
+                    <span>{project.name}<small>{project.previewUrl ? formatBytes(project.fileSize) : project.previewStatus === "failed" ? "预览图生成失败" : "预览图生成中"}</small></span>
+                  </a>
+                  <ProjectTagList tags={project.tags} />
+                  {project.previewStatus === "failed" && <ProjectPreviewRetry retry={() => void retryPreview(project)} />}
+                </td>
+                <td>{groups.find((item) => item.id === project.groupId)?.name ?? "未分组"}</td>
+                <td><span className={project.isPublic ? "status-dot is-on" : "status-dot"}>{project.isPublic ? project.categoryName : "未公开"}</span></td>
+                <td>{project.shareEnabled ? (
+                  <span className="table-share-cell">
+                    <a className="table-share-link" href={shareUrl(project)} target="_blank" rel="noreferrer" title={shareUrl(project)}><Share2 size={13} /><span>{shareUrl(project)}</span></a>
+                    <button className="icon-button table-copy-share" type="button" title="复制分享链接和密码" onClick={() => void copyShare(project)}><Copy size={14} /></button>
+                  </span>
+                ) : <span className="status-dot">已关闭</span>}</td>
+                <td>{project.visitCount}</td>
+                <td>{formatDate(project.updatedAt)}</td>
+                <td>{renderActions(project)}</td>
+              </tr>
+            ))}
           </tbody></table></div>
         )}
         </div>
         {filteredProjects.length ? <Pagination total={filteredProjects.length} page={safePage} pageSize={pageSize} pageSizeOptions={view === "card" ? [12, 24, 48] : [20, 50, 100]} onPageChange={setPage} onPageSizeChange={(value) => { if (view === "card") setCardPageSize(value); else setListPageSize(value); setPage(1); }} /> : null}
       </div>
 
-      <ConfirmDialog open={Boolean(deleteTarget)} title={deleteTarget ? `删除“${deleteTarget.item.name}”？` : "确认删除？"} description={deleteTarget?.type === "group" ? "分组删除后无法恢复，请先确认分组内没有原型。" : "原型文件、预览和分享入口将一并删除，此操作无法恢复。"} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget?.type === "group") void removeGroup(deleteTarget.item); if (deleteTarget?.type === "project") void removeProject(deleteTarget.item); }} />
+      <ConfirmDialog open={Boolean(deleteTarget)} title={deleteTarget ? `删除“${deleteTarget.item.name}”？` : "确认删除？"} description={deleteTarget?.type === "group" ? "分组删除后无法恢复，请先确认分组内没有原型。" : "原型的所有版本、变更报告、预览和分享入口将一并删除，此操作无法恢复。"} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget?.type === "group") void removeGroup(deleteTarget.item); if (deleteTarget?.type === "project") void removeProject(deleteTarget.item); }} />
 
       {dialog === "upload" ? <Modal title={activeProject ? "更新原型" : "上传原型"} onClose={closeDialog} footer={<><button className="ui-button" onClick={closeDialog}>取消</button><button className="ui-button ui-button-primary" disabled={loading || !uploadSelection} onClick={() => void uploadSelected()}><UploadCloud size={16} />{loading ? "正在处理..." : activeProject ? "确认更新" : "确认上传"}</button></>}>
         <div className="dialog-form">
           <PrototypeUploadPicker disabled={loading} selection={uploadSelection} onError={setError} onChange={(selection) => { setUploadSelection(selection); if (!name.trim()) setName(selection.suggestedName); }} />
           {uploadProgress ? <PrototypeUploadProgressBar progress={uploadProgress} /> : null}
           <label className="form-field"><span className="form-label">原型名称</span><input className="ui-input" value={name} onChange={(event) => setName(event.target.value)} placeholder="留空则使用文件名" maxLength={80} /></label>
-          {!activeProject ? <label className="form-field"><span className="form-label">所属分组</span><PlatformTreeSelect value={groupId} onChange={setGroupId} emptyLabel="未分组" nodes={groups.map((group) => ({ id: group.id, label: group.name, parentId: group.parentId }))} /></label> : <div className="replace-note"><RefreshCw size={16} /><span>更新成功后，新文件会直接替换旧文件，旧文件将被删除。</span></div>}
+          {!activeProject ? <label className="form-field"><span className="form-label">所属分组</span><PlatformTreeSelect value={groupId} onChange={setGroupId} emptyLabel="未分组" nodes={groups.map((group) => ({ id: group.id, label: group.name, parentId: group.parentId }))} /></label> : <div className="replace-note"><RefreshCw size={16} /><span>新文件将成为当前版本。旧版本可在版本历史中预览，并继续占用存储空间。</span></div>}
+          {!activeProject ? <>
+            <ProjectCollaborationSelect departments={departments} primaryId={ownerDepartmentId} selected={collaborationDepartmentIds} onChange={setCollaborationDepartmentIds} />
+            <ProjectTagEditor options={tags} selected={draftTags} onChange={setDraftTags} disabled={loading} />
+          </> : null}
           {error ? <div className="field-error">{error}</div> : null}
         </div>
       </Modal> : null}
 
-      {dialog === "edit" && activeProject ? <Modal title="编辑原型" onClose={closeDialog} footer={<><button className="ui-button" onClick={closeDialog}>取消</button><button className="ui-button ui-button-primary" disabled={loading} onClick={() => void saveEdit()}>{loading ? "保存中..." : "保存"}</button></>}><div className="dialog-form"><label className="form-field"><span className="form-label form-label-required">原型名称</span><input className="ui-input" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} /></label><label className="form-field"><span className="form-label">所属分组</span><PlatformTreeSelect value={groupId} onChange={setGroupId} emptyLabel="未分组" nodes={groups.map((group) => ({ id: group.id, label: group.name, parentId: group.parentId }))} /></label>{error ? <div className="field-error">{error}</div> : null}</div></Modal> : null}
+      {dialog === "edit" && activeProject ? <Modal title="编辑原型" onClose={closeDialog} footer={<><button className="ui-button" onClick={closeDialog}>取消</button><button className="ui-button ui-button-primary" disabled={loading} onClick={() => void saveEdit()}>{loading ? "保存中..." : "保存"}</button></>}><div className="dialog-form"><label className="form-field"><span className="form-label form-label-required">原型名称</span><input className="ui-input" value={name} onChange={(event) => setName(event.target.value)} maxLength={80} /></label><label className="form-field"><span className="form-label">所属分组</span><PlatformTreeSelect value={groupId} onChange={setGroupId} emptyLabel="未分组" nodes={groups.map((group) => ({ id: group.id, label: group.name, parentId: group.parentId }))} /></label>
+        <ProjectCollaborationSelect departments={departments} primaryId={activeProject.departmentId} selected={collaborationDepartmentIds} onChange={setCollaborationDepartmentIds} />
+        <ProjectTagEditor options={tags} selected={draftTags} onChange={setDraftTags} disabled={loading} />
+        {error ? <div className="field-error">{error}</div> : null}</div></Modal> : null}
 
       {dialog === "public" && activeProject ? <Modal title="公开设置" onClose={closeDialog} footer={<><button className="ui-button" onClick={closeDialog}>取消</button><button className="ui-button ui-button-primary" disabled={loading} onClick={() => void savePublic()}>{loading ? "保存中..." : "保存公开设置"}</button></>}><div className="dialog-form"><div className="share-switch-row"><div><b>公开到广场</b><p>开启后，所有已登录人员均可在公开广场访问。</p></div><button className={`toggle-switch${publicEnabled ? " is-on" : ""}`} type="button" role="switch" aria-label="公开到广场" aria-checked={publicEnabled} onClick={() => setPublicEnabled((value) => !value)} /></div>{publicEnabled ? <label className="form-field"><span className="form-label form-label-required">业务分类</span><PlatformSelect value={categoryId} onChange={setCategoryId} placeholder="请选择一级分类" options={categories.filter((item) => item.enabled).map((category) => ({ value: category.id, label: category.name }))} /></label> : null}{error ? <div className="field-error">{error}</div> : null}</div></Modal> : null}
 

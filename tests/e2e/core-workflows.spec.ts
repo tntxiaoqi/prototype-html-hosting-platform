@@ -70,12 +70,14 @@ test("导航结构、部门原型筛选和无页签结构正确", async ({ page 
   await projectSearch.fill("");
 
   const sideNav = page.locator(".sidenav");
-  await expect(sideNav.getByRole("link")).toHaveCount(7);
+  await expect(sideNav.getByRole("link")).toHaveCount(9);
+  await expect(sideNav.getByRole("link", { name: "AI 助手配置" })).toBeVisible();
   await expect(sideNav.getByText("原型管理", { exact: true })).toBeVisible();
   await expect(sideNav.getByText("系统管理", { exact: true })).toBeVisible();
   await expect(sideNav.getByRole("link", { name: "我的原型" })).toBeVisible();
   await expect(sideNav.getByRole("link", { name: "部门原型" })).toBeVisible();
   await expect(sideNav.getByRole("link", { name: "公开广场" })).toBeVisible();
+  await expect(sideNav.getByRole("link", { name: "MCP 接入" })).toBeVisible();
   await expect(sideNav.getByRole("link", { name: "部门人员" })).toBeVisible();
   await expect(page.locator(".tab-bar")).toHaveCount(0);
   await expect(page.getByTitle(/^关闭/)).toHaveCount(0);
@@ -120,35 +122,38 @@ test("导航结构、部门原型筛选和无页签结构正确", async ({ page 
   await expect(page.getByTitle(/^关闭/)).toHaveCount(0);
 });
 
-test("卡片操作根据卡片宽度在图标文字和纯图标之间自适应", async ({ page }) => {
+test("卡片和列表在宽窄屏直接展示原型操作", async ({ page }) => {
+  await page.route("**/api/project-follows", (route) => route.fulfill({ json: { projectIds: [] } }));
   await page.setViewportSize({ width: 1920, height: 1080 });
   await login(page);
 
   for (const pathName of ["/projects", "/admin/projects"]) {
     await page.goto(pathName);
-    const card = page.locator(".prototype-card").first();
-    const actions = card.locator(".prototype-actions");
-    await expect(actions).toBeVisible();
-
-    const buttons = actions.locator("button");
-    expect(await buttons.count()).toBeGreaterThanOrEqual(6);
-    await expect(actions.getByText("编辑", { exact: true })).toBeVisible();
-    await expect(actions.getByText("更新", { exact: true })).toBeVisible();
-    await expect(actions.getByText("下载", { exact: true })).toBeVisible();
-
-    await page.setViewportSize({ width: 1280, height: 720 });
-    await expect(actions.locator(".action-label").first()).toBeHidden();
-
-    const actionBox = await actions.boundingBox();
-    expect(actionBox).not.toBeNull();
-    for (let index = 0; index < await buttons.count(); index += 1) {
-      const button = buttons.nth(index);
-      await expect(button).toHaveAttribute("title", /.+/);
-      await expect(button).toHaveAttribute("aria-label", /.+/);
-      const buttonBox = await button.boundingBox();
-      expect(buttonBox).not.toBeNull();
-      expect(buttonBox!.x).toBeGreaterThanOrEqual(actionBox!.x);
-      expect(buttonBox!.x + buttonBox!.width).toBeLessThanOrEqual(actionBox!.x + actionBox!.width + 0.5);
+    for (const view of ["卡片视图", "列表视图"]) {
+      await page.getByTitle(view).click();
+      const actions = page.getByRole("group", { name: "原型操作" }).first();
+      for (const width of [1920, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const label of ["编辑", "更新", "文档", "历史", "关注", "公开", "分享", "下载", "复制 ID", "删除"]) {
+          await expect(actions.getByText(label, { exact: true })).toBeVisible();
+        }
+        const overflow = await actions.evaluate((node) => {
+          const container = node.getBoundingClientRect();
+          return [...node.querySelectorAll("button, a")].some((action) => {
+            const bounds = action.getBoundingClientRect();
+            return bounds.left < container.left - 0.5 || bounds.right > container.right + 0.5;
+          });
+        });
+        expect(overflow).toBeFalsy();
+      }
+      const edit = actions.getByRole("button", { name: "编辑", exact: true });
+      await edit.focus();
+      await edit.press("Enter");
+      await expect(page.getByRole("dialog", { name: "编辑原型" })).toBeVisible();
+      await page.getByRole("button", { name: "取消", exact: true }).click();
+      await actions.getByRole("button", { name: /^删除原型/ }).click();
+      await expect(page.getByRole("alertdialog")).toBeVisible();
+      await page.getByRole("alertdialog").getByRole("button", { name: "取消" }).click();
     }
     await page.setViewportSize({ width: 1920, height: 1080 });
   }
@@ -214,7 +219,7 @@ test("各业务页面标题字号和标题区分隔线保持一致", async ({ pa
   }
 });
 
-test("多级分组、当前分组上传、自动命名和分享复制可用", async ({ context, page }) => {
+test("多级分组、当前分组上传、自动命名和分享复制可用", async ({ context, page, baseURL }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await login(page);
   await expect(page).toHaveURL(/\/projects$/);
@@ -237,6 +242,11 @@ test("多级分组、当前分组上传、自动命名和分享复制可用", as
   const uploadDialog = page.getByRole("dialog");
   await uploadDialog.locator('input[type="file"]').first().setInputFiles(fixtureHtml);
   await expect(uploadDialog.getByLabel("原型名称")).toHaveValue("订单协同工作台");
+  const newTag = uploadDialog.getByRole("searchbox", { name: "搜索或添加标签" });
+  await newTag.fill("  QA  ");
+  await newTag.press("Enter");
+  await newTag.fill("交付");
+  await uploadDialog.getByRole("button", { name: "添加「交付」" }).click();
   await expect(uploadDialog.getByRole("combobox")).toContainText("近期项目 / 本周验收");
   await page.route("**/api/projects", async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 400));
@@ -255,6 +265,7 @@ test("多级分组、当前分组上传、自动命名和分享复制可用", as
   await page.getByTitle("列表视图").click();
   const row = page.getByRole("row").filter({ hasText: "订单协同工作台" });
   await expect(row).toContainText("本周验收");
+  await expect(row.getByRole("list", { name: "原型标签" }).getByRole("listitem")).toHaveText(["qa", "交付"]);
 
   await row.getByTitle("更新").click();
   const updateDialog = page.getByRole("dialog");
@@ -271,13 +282,34 @@ test("多级分组、当前分组上传、自动命名和分享复制可用", as
   await updateDialog.getByRole("button", { name: "确认更新" }).click();
   expect((await updateResponse).ok()).toBeTruthy();
   await expect(updateDialog).toBeHidden();
-  await page.waitForLoadState("networkidle");
   const projectHref = await row.locator(".table-project-name").getAttribute("href");
   expect(projectHref).toBeTruthy();
   const assetResponse = await page.request.get(`${projectHref!.replace(/\/$/, "")}/assets/theme.css`);
   const assetBody = await assetResponse.text();
   expect(assetResponse.status(), assetBody).toBe(200);
   expect(assetBody).toBe("body{color:#123456}");
+  const historyLink = await row.getByRole("link", { name: "版本历史" }).getAttribute("href");
+  const projectId = historyLink?.split("/").at(-2);
+  expect(projectId).toBeTruthy();
+  const historyEndpoint = `/api/projects/${projectId}/versions`;
+  const beforeTags = await (await page.request.get(historyEndpoint)).json();
+  expect(beforeTags.versions[0].version).toBe(2);
+  await page.getByText("原型标签", { exact: true }).click();
+  await page.getByLabel("qa", { exact: true }).check();
+  await page.getByLabel("交付", { exact: true }).check();
+  await expect(page.getByRole("row").filter({ hasText: "订单协同工作台" })).toHaveCount(1);
+  await page.getByRole("button", { name: "清除标签" }).click();
+  await row.getByRole("button", { name: "编辑", exact: true }).click();
+  const editTags = page.getByRole("dialog", { name: "编辑原型" });
+  await editTags.getByRole("button", { name: "移除标签 qa" }).click();
+  await editTags.getByRole("button", { name: "移除标签 交付" }).click();
+  await editTags.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(editTags).toHaveCount(0);
+  expect((await (await page.request.get(historyEndpoint)).json()).versions).toEqual(beforeTags.versions);
+  await expect(row.getByRole("list", { name: "原型标签" })).toHaveCount(0);
+  await page.reload();
+  await page.getByTitle("列表视图").click();
+  await expect(row.getByRole("list", { name: "原型标签" })).toHaveCount(0);
 
   await row.getByRole("button", { name: "分享", exact: true }).click();
   const shareDialog = page.getByRole("dialog");
@@ -293,7 +325,7 @@ test("多级分组、当前分组上传、自动命名和分享复制可用", as
   await expect(page.getByText("分享链接和密码已自动复制")).toBeVisible();
   const clipboard = await page.evaluate(() => navigator.clipboard.readText());
   expect(clipboard).toContain("原型名称：订单协同工作台");
-  expect(clipboard).toContain("分享链接：http://127.0.0.1:3100/share/");
+  expect(clipboard).toContain(`分享链接：${baseURL}/share/`);
   expect(clipboard).toContain("截止时间：");
   expect(clipboard).toContain("访问密码：Share@2026");
   await expect(row.locator(".table-share-link")).toBeVisible();
@@ -695,7 +727,7 @@ test("管理员可创建人员并一次性复制完整登录信息", async ({ co
   await expect(modal.getByText("部门名称", { exact: true })).toBeVisible();
 });
 
-test("邀请码注册成功且普通管理员不能越权管理其他部门", async ({ page }) => {
+test("邀请码注册后可查看本部门原型且部门管理员不能越权", async ({ page }) => {
   await page.goto("/register");
   const captchaResponse = await page.request.get(`/api/auth/captcha?e2e=${Date.now()}`);
   expect(captchaResponse.ok()).toBeTruthy();
@@ -717,8 +749,22 @@ test("邀请码注册成功且普通管理员不能越权管理其他部门", as
   await expect(page).toHaveURL(/\/projects$/);
   const prototypeNavigation = page.locator(".sidenav");
   await expect(prototypeNavigation.getByRole("link", { name: "我的原型" })).toBeVisible();
-  await expect(prototypeNavigation.getByRole("link", { name: "部门原型" })).toHaveCount(0);
+  const departmentProjects = prototypeNavigation.getByRole("link", { name: "部门原型" });
+  await expect(departmentProjects).toBeVisible();
   await expect(prototypeNavigation.getByRole("link", { name: "公开广场" })).toBeVisible();
+  await expect(prototypeNavigation.getByText("系统管理")).toHaveCount(0);
+
+  await departmentProjects.click();
+  await expect(page).toHaveURL(/\/admin\/projects$/);
+  const card = page.locator(".prototype-card");
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText("内容发布协作平台");
+  await expect(card.getByRole("button", { name: "下载原型" })).toHaveCount(0);
+  const departmentPage = await page.request.get("/admin/projects");
+  expect(await departmentPage.text()).not.toContain("m2Jf7Qz1");
+  await card.getByRole("link", { name: "版本历史" }).click();
+  await expect(page.getByRole("heading", { name: "V1 变更报告" })).toBeVisible();
+  await expect(page.getByRole("switch")).toHaveCount(0);
 
   await logout(page);
   await login(page, "designer01", "Prototype@123");

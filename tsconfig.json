@@ -43,7 +43,9 @@
     ".next-basepath-smoke-3202/types/**/*.ts",
     ".next-basepath-smoke-3202/dev/types/**/*.ts",
     ".next-cli/types/**/*.ts",
-    ".next-cli/dev/types/**/*.ts"
+    ".next-cli/dev/types/**/*.ts",
+    ".next-basepath-smoke-mcp/types/**/*.ts",
+    ".next-basepath-smoke-mcp/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",

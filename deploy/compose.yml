@@ -47,12 +47,23 @@ services:
       DATABASE_POOL_MAX: 5
       DATA_DIR: /data/prototype-hub
       NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-/manage}
-      MANAGE_URL: https://${SITE_DOMAIN:-prototype-demo.example.com}${NEXT_PUBLIC_BASE_PATH:-/manage}
-      DEMO_URL: https://${SITE_DOMAIN:-prototype-demo.example.com}${NEXT_PUBLIC_BASE_PATH:-/manage}
-      AUTH_COOKIE_DOMAIN: .${ROOT_DOMAIN:-example.com}
+      MANAGE_URL: ${MANAGE_URL:-https://${SITE_DOMAIN:-prototype-demo.example.com}${NEXT_PUBLIC_BASE_PATH:-/manage}}
+      DEMO_URL: ${DEMO_URL:-https://${SITE_DOMAIN:-prototype-demo.example.com}${NEXT_PUBLIC_BASE_PATH:-/manage}}
+      AUTH_COOKIE_DOMAIN: ${AUTH_COOKIE_DOMAIN-.${ROOT_DOMAIN:-example.com}}
+      ALLOW_HTTP_AUTH: ${ALLOW_HTTP_AUTH:-false}
       SESSION_SIGNING_SECRET: ${SESSION_SIGNING_SECRET}
       SHARE_PASSWORD_ENCRYPTION_KEY: ${SHARE_PASSWORD_ENCRYPTION_KEY}
       CHROMIUM_EXECUTABLE_PATH: /usr/bin/chromium
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DINGTALK_CLIENT_ID: ${DINGTALK_CLIENT_ID:-}
+      DINGTALK_CLIENT_SECRET: ${DINGTALK_CLIENT_SECRET:-}
+      DINGTALK_AGENT_ID: ${DINGTALK_AGENT_ID:-}
+      DINGTALK_REDIRECT_URI: ${DINGTALK_REDIRECT_URI:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       STORAGE_RESERVE_RATIO: ${STORAGE_RESERVE_RATIO:-0.2}
       BACKUP_STATUS_DIR: /backup-status
       BOOTSTRAP_SUPER_ADMIN_ACCOUNT: ${BOOTSTRAP_SUPER_ADMIN_ACCOUNT:-admin}
@@ -65,7 +76,7 @@ services:
       - prototype_data:/data/prototype-hub
       - backup_status:/backup-status:ro
     ports:
-      - "127.0.0.1:${APP_HOST_PORT:-3000}:3000"
+      - "${APP_HOST_BIND:-0.0.0.0}:${APP_HOST_PORT:-3000}:3000"
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/manage/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 15s

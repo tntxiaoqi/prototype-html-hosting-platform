@@ -1,0 +1,41 @@
+.body {
+  display: grid;
+  gap: 24px;
+}
+
+.settings {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+
+.heading h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.heading p,
+.message {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+}
+
+.binding {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  overflow-wrap: anywhere;
+}
+
+.emailForm {
+  display: grid;
+  gap: 10px;
+  width: min(100%, 360px);
+}
+
+.emailForm p {
+  margin: 0;
+}

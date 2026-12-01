@@ -5,6 +5,7 @@ export type AccessRoute = "public" | "share";
 export interface AccessProject {
   ownerId: string;
   departmentId: string;
+  collaborationDepartmentIds?: readonly string[];
   isPublic: boolean;
   shareEnabled: boolean;
   shareExpiresAt: string | null;
@@ -48,6 +49,7 @@ export function decideProjectAccess(input: {
   const privileged = Boolean(actor) && (
     actor!.id === project.ownerId ||
     Boolean(input.allowedDepartmentIds?.has(project.departmentId)) ||
+    project.collaborationDepartmentIds?.some((id) => input.allowedDepartmentIds?.has(id)) ||
     canManageDepartment(
       actor!,
       project.departmentId,

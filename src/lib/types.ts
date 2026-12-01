@@ -46,6 +46,8 @@ export interface PrototypeProject {
   ownerName: string;
   departmentId: string;
   departmentName: string;
+  collaborationDepartmentIds?: string[];
+  tags?: string[];
   groupId: string | null;
   categoryId: string | null;
   categoryName: string | null;

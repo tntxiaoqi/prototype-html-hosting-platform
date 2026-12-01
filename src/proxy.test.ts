@@ -8,6 +8,8 @@ describe("proxy matcher", () => {
     ["/api/projects/project-id/file", {}],
     ["/manage/api/projects", { basePath: "/manage" }],
     ["/manage/api/projects/project-id/file", { basePath: "/manage" }],
+    ["/manage/api/mcp/projects", { basePath: "/manage" }],
+    ["/manage/api/mcp/projects/project-id", { basePath: "/manage" }],
   ])("不代理原型上传接口 %s", (url, nextConfig) => {
     expect(unstable_doesMiddlewareMatch({ config, nextConfig, url })).toBe(
       false,

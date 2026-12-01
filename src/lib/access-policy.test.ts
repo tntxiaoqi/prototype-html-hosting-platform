@@ -77,6 +77,17 @@ describe("公开链接与分享链接", () => {
     }).allowed).toBe(false);
   });
 
+  it("允许协作部门成员打开未公开原型", () => {
+    const collaboration = { ...project, isPublic: false, collaborationDepartmentIds: [actor.departmentId] };
+    expect(decideProjectAccess({
+      actor,
+      project: collaboration,
+      route: "public",
+      allowedDepartmentIds: new Set([actor.departmentId]),
+    }).allowed).toBe(true);
+    expect(decideProjectAccess({ actor, project: collaboration, route: "share" }).reason).toBe("share_disabled");
+  });
+
   it("分享链接不要求平台账号，但仍校验开关和密码", () => {
     const shared = { ...project, isPublic: false, shareEnabled: true };
     expect(decideProjectAccess({ actor: null, project: shared, route: "share" }).allowed).toBe(true);

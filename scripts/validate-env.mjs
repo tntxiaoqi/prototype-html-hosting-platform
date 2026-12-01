@@ -1,4 +1,5 @@
 import nextEnv from "@next/env";
+import { isIPv4 } from "node:net";
 
 const { loadEnvConfig } = nextEnv;
 loadEnvConfig(process.cwd());
@@ -14,15 +15,27 @@ if (!process.env.SHARE_PASSWORD_ENCRYPTION_KEY || process.env.SHARE_PASSWORD_ENC
 if (process.env.SHARE_PASSWORD_ENCRYPTION_KEY === process.env.SESSION_SIGNING_SECRET) {
   errors.push("分享密码加密密钥不能与会话签名密钥相同");
 }
+const temporaryIpDeployment = process.env.ALLOW_HTTP_AUTH === "true";
+const ipDeployment = ["MANAGE_URL", "DEMO_URL"].every((name) => {
+  try {
+    return isIPv4(new URL(process.env[name]).hostname);
+  } catch {
+    return false;
+  }
+});
 for (const name of ["MANAGE_URL", "DEMO_URL"]) {
   const value = process.env[name];
   try {
-    if (!value || new URL(value).protocol !== "https:") throw new Error();
+    const url = value && new URL(value);
+    const allowHttp = temporaryIpDeployment && url?.protocol === "http:" && isIPv4(url.hostname);
+    if (!url || (url.protocol !== "https:" && !allowHttp)) throw new Error();
   } catch {
-    errors.push(`${name} 必须是有效的 HTTPS 地址`);
+    errors.push(`${name} 必须是有效的 HTTPS 地址，或在明确的 IP 临时部署中配合 ALLOW_HTTP_AUTH=true 使用 HTTP`);
   }
 }
-if (!process.env.AUTH_COOKIE_DOMAIN?.startsWith(".")) {
+if (ipDeployment && process.env.AUTH_COOKIE_DOMAIN) {
+  errors.push("IP 部署需留空 AUTH_COOKIE_DOMAIN");
+} else if (!ipDeployment && !process.env.AUTH_COOKIE_DOMAIN?.startsWith(".")) {
   errors.push("AUTH_COOKIE_DOMAIN 必须是以点开头的根域名，例如 .example.com");
 }
 

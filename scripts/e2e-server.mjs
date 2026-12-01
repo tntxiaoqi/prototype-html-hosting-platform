@@ -2,14 +2,18 @@ import { spawn } from "node:child_process";
 import path from "node:path";
 
 const nextBin = path.join(process.cwd(), "node_modules", "next", "dist", "bin", "next");
-const child = spawn(process.execPath, [nextBin, "dev", "--hostname", "127.0.0.1", "--port", "3100"], {
+const port = process.env.E2E_PORT ?? "3100";
+const origin = `http://127.0.0.1:${port}`;
+const child = spawn(process.execPath, [nextBin, "dev", "--hostname", "127.0.0.1", "--port", port], {
   env: {
     ...process.env,
     DEMO_MODE: "true",
     E2E_TEST_MODE: "true",
     NEXT_DIST_DIR: ".next-e2e",
-    MANAGE_URL: "http://127.0.0.1:3100",
-    DEMO_URL: "http://127.0.0.1:3100",
+    NEXT_PUBLIC_BASE_PATH: "",
+    DEEPSEEK_API_KEY: "",
+    MANAGE_URL: origin,
+    DEMO_URL: origin,
   },
   stdio: "inherit",
 });

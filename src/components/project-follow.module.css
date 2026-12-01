@@ -1,0 +1,15 @@
+button.button[aria-pressed="true"] {
+  color: var(--primary-hover);
+  background: var(--primary-soft);
+}
+
+button.button[aria-disabled="true"] {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.feedback {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}

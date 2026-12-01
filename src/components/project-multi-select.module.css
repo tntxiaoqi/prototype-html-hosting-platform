@@ -1,0 +1,93 @@
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.select {
+  position: relative;
+}
+
+.trigger {
+  display: flex;
+  justify-content: space-between;
+  list-style: none;
+  padding-inline: 10px;
+}
+
+.trigger::-webkit-details-marker {
+  display: none;
+}
+
+.inline .trigger {
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.panel {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line, #e1e6ee);
+  border-radius: 6px;
+  background: var(--surface, white);
+}
+
+.inline .panel {
+  position: absolute;
+  z-index: 15;
+  inset-inline-end: 0;
+  width: min(240px, 80vw);
+  margin-top: 5px;
+  box-shadow: 0 8px 20px rgba(25, 41, 67, .15);
+}
+
+.options {
+  display: grid;
+  gap: 2px;
+  max-height: 176px;
+  overflow: auto;
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 3px 6px;
+  overflow-wrap: anywhere;
+}
+
+.option:hover {
+  background: var(--surface-muted, #f3f6fa);
+}
+
+.empty {
+  padding: 6px;
+  color: var(--muted, #65738b);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--surface-muted, #f3f6fa);
+  font-size: 12px;
+}
+
+.chip button {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
