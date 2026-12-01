@@ -44,6 +44,16 @@ describe("readPrototypeUpload", () => {
     expect(upload.assets.map((item) => item.path)).toEqual(["index.html", "assets/app.js"]);
   });
 
+  it("按解压后的总大小限制 MCP 上传，保留合规 ZIP 内容", async () => {
+    const zip = new JSZip();
+    zip.file("index.html", "<html><p>测试</p></html>");
+    zip.file("assets/test.txt", "a".repeat(16384));
+    const content = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+    const form = formWithFile(new File([asArrayBuffer(content)], "原型.zip"));
+    await expect(readPrototypeUpload(form, 1024)).rejects.toThrow("上传内容超过大小限制");
+    await expect(readPrototypeUpload(form, 20000)).resolves.toMatchObject({ entryPath: "index.html" });
+  });
+
   it("ZIP 只有 preview.html 时将其作为入口", async () => {
     const zip = new JSZip();
     zip.file("预览项目/preview.html", "<!doctype html><html><body>Preview</body></html>");

@@ -1,7 +1,9 @@
 import "server-only";
 
+import { Buffer } from "node:buffer";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { Readable } from "node:stream";
 import JSZip from "jszip";
 import { createExtractorFromData } from "node-unrar-js";
 import { isHtmlDocument } from "@/lib/storage-budget";
@@ -81,7 +83,15 @@ function validateAssets(input: PrototypeAsset[]) {
   return { assets, entryPath: entry.path, totalSize };
 }
 
-async function fromZip(file: File): Promise<PrototypeUpload> {
+function uploadBudget(maxBytes: number, sizeError: () => Error) {
+  let remaining = maxBytes;
+  return (bytes: number) => {
+    remaining -= bytes;
+    if (remaining < 0) throw sizeError();
+  };
+}
+
+async function fromZip(file: File, countBytes?: (bytes: number) => void): Promise<PrototypeUpload> {
   const sourceContent = new Uint8Array(await file.arrayBuffer());
   let zip: JSZip;
   try {
@@ -92,7 +102,20 @@ async function fromZip(file: File): Promise<PrototypeUpload> {
   const entries = Object.values(zip.files).filter((entry) => !entry.dir);
   const assets: PrototypeAsset[] = [];
   for (const entry of entries) {
-    const content = await entry.async("uint8array");
+    safePath(entry.unsafeOriginalName ?? entry.name);
+    let content: Uint8Array;
+    if (countBytes) {
+      const chunks: Buffer[] = [];
+      const stream = new Readable().wrap(entry.nodeStream());
+      for await (const chunk of stream) {
+        const buffer = Buffer.from(chunk);
+        countBytes(buffer.byteLength);
+        chunks.push(buffer);
+      }
+      content = Buffer.concat(chunks);
+    } else {
+      content = await entry.async("uint8array");
+    }
     assets.push({ path: safePath(entry.name), content });
   }
   return {
@@ -103,8 +126,17 @@ async function fromZip(file: File): Promise<PrototypeUpload> {
   };
 }
 
-async function fromRar(file: File): Promise<PrototypeUpload> {
+async function fromRar(file: File, countDeclaredBytes?: (bytes: number) => void, countExtractedBytes?: (bytes: number) => void): Promise<PrototypeUpload> {
   const sourceContent = new Uint8Array(await file.arrayBuffer());
+  let budgetError: unknown;
+  const count = (consume: ((bytes: number) => void) | undefined, bytes: number) => {
+    try {
+      consume?.(bytes);
+    } catch (error) {
+      budgetError = error;
+      throw error;
+    }
+  };
   try {
     const extractor = await createExtractorFromData({
       data: sourceContent.buffer.slice(
@@ -119,11 +151,13 @@ async function fromRar(file: File): Promise<PrototypeUpload> {
     if (listed.arcHeader.flags.headerEncrypted || headers.some((header) => header.flags.encrypted)) {
       throw new Error("暂不支持加密 RAR 压缩包");
     }
+    for (const header of headers) count(countDeclaredBytes, header.unpSize);
     const extracted = extractor.extract();
     const assets: PrototypeAsset[] = [];
     for (const item of extracted.files) {
       if (item.fileHeader.flags.directory) continue;
       if (!item.extraction) throw new Error(`RAR 文件解压失败：${item.fileHeader.name}`);
+      count(countExtractedBytes, item.extraction.byteLength);
       assets.push({ path: safePath(item.fileHeader.name), content: item.extraction });
     }
     return {
@@ -133,6 +167,7 @@ async function fromRar(file: File): Promise<PrototypeUpload> {
       sourceName: safeSourceName(file.name, "prototype.rar"),
     };
   } catch (error) {
+    if (budgetError) throw budgetError;
     if (error instanceof Error && /^(暂不支持|项目|RAR (?:解压后|文件解压失败)|(?:index|preview)\.html)/.test(error.message)) {
       throw error;
     }
@@ -141,12 +176,18 @@ async function fromRar(file: File): Promise<PrototypeUpload> {
   }
 }
 
-export async function readPrototypeUpload(form: FormData): Promise<PrototypeUpload> {
+export async function readPrototypeUpload(
+  form: FormData, maxBytes?: number, sizeError = () => new Error("上传内容超过大小限制"),
+): Promise<PrototypeUpload> {
+  const countBytes = maxBytes === undefined ? undefined : uploadBudget(maxBytes, sizeError);
   const primary = form.get("file");
   if (primary instanceof File && primary.size > 0) {
-    if (/\.zip$/i.test(primary.name)) return fromZip(primary);
-    if (/\.rar$/i.test(primary.name)) return fromRar(primary);
+    if (/\.zip$/i.test(primary.name)) return fromZip(primary, countBytes);
+    if (/\.rar$/i.test(primary.name)) {
+      return fromRar(primary, countBytes, maxBytes === undefined ? undefined : uploadBudget(maxBytes, sizeError));
+    }
     if (!/\.html?$/i.test(primary.name)) throw new Error("仅支持 HTML、ZIP、RAR 或项目文件夹");
+    countBytes?.(primary.size);
     const content = new Uint8Array(await primary.arrayBuffer());
     const validated = validateAssets([{ path: "index.html", content }]);
     return {
@@ -162,6 +203,7 @@ export async function readPrototypeUpload(form: FormData): Promise<PrototypeUplo
   if (!files.length || files.length !== paths.length) throw new Error("请选择上传内容");
   const assets: PrototypeAsset[] = [];
   for (let index = 0; index < files.length; index += 1) {
+    countBytes?.(files[index].size);
     const content = new Uint8Array(await files[index].arrayBuffer());
     assets.push({ path: safePath(paths[index]), content });
   }

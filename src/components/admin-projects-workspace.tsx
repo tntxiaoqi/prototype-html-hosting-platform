@@ -5,8 +5,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Copy,
-  Download,
-  Edit3,
   Eye,
   FileCode2,
   Grid2X2,
@@ -16,11 +14,14 @@ import {
   RefreshCw,
   Search,
   Share2,
-  Trash2,
   X,
 } from "lucide-react";
 import { PlatformSelect } from "@/components/platform-select";
 import { Pagination } from "@/components/pagination";
+import { ProjectActionBar, ProjectPreviewRetry } from "@/components/project-action-bar";
+import { ProjectFollowFeedback, useProjectFollows } from "@/components/project-follow";
+import { ProjectCollaborationSelect } from "@/components/project-multi-select";
+import { ProjectTagEditor, ProjectTagFilter, ProjectTagList } from "@/components/project-tags";
 import { SuccessMessage } from "@/components/success-message";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import {
@@ -32,6 +33,7 @@ import { copyText } from "@/lib/client-clipboard";
 import { withBasePath } from "@/lib/app-path";
 import { toDatetimeLocalValue } from "@/lib/datetime-local";
 import { formatShareDetails } from "@/lib/share-details";
+import { collectProjectTags } from "@/lib/project-tags";
 import {
   appendPrototypeUpload,
   FOLDER_PACKING_COMPLETE_PERCENT,
@@ -70,15 +72,26 @@ function descendantIds(departments: Department[], root: string) {
   return ids;
 }
 
+function isInDepartment(project: PrototypeProject, departmentIds: ReadonlySet<string>) {
+  return departmentIds.has(project.departmentId)
+    || Boolean(project.collaborationDepartmentIds?.some((id) => departmentIds.has(id)));
+}
+
 export function AdminProjectsWorkspace({
   initialProjects,
   departments,
+  collaborationDepartments,
+  actorId,
+  canManageAllDepartments,
   categories,
   demoUrl,
   canManage,
 }: {
   initialProjects: PrototypeProject[];
   departments: Department[];
+  collaborationDepartments: Department[];
+  actorId: string;
+  canManageAllDepartments: boolean;
   categories: BusinessCategory[];
   demoUrl: string;
   canManage: boolean;
@@ -86,7 +99,9 @@ export function AdminProjectsWorkspace({
   const router = useRouter();
   const [projects, setProjects] = useState(initialProjects);
   const [projectsSource, setProjectsSource] = useState(initialProjects);
-  const [departmentId, setDepartmentId] = useState(departments[0]?.id ?? "");
+  const [departmentId, setDepartmentId] = useState("");
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [draftTags, setDraftTags] = useState<string[]>([]);
   const [view, setView] = useState<"card" | "list">("card");
   const [page, setPage] = useState(1);
   const [cardPageSize, setCardPageSize] = useState(12);
@@ -96,6 +111,7 @@ export function AdminProjectsWorkspace({
   const [active, setActiveState] = useState<PrototypeProject | null>(null);
   const activeRef = useRef<PrototypeProject | null>(null);
   const [name, setName] = useState("");
+  const [collaborationDepartmentIds, setCollaborationDepartmentIds] = useState<string[]>([]);
   const [categoryId, setCategoryId] = useState("");
   const [publicEnabled, setPublicEnabled] = useState(false);
   const [shareEnabled, setShareEnabled] = useState(false);
@@ -108,6 +124,7 @@ export function AdminProjectsWorkspace({
   const [message, setMessage] = useState("");
   const [mobileDepartmentsOpen, setMobileDepartmentsOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PrototypeProject | null>(null);
+  const follows = useProjectFollows();
 
   const pendingPreviewIds = projects
     .filter((project) => project.previewStatus === "pending")
@@ -177,27 +194,46 @@ export function AdminProjectsWorkspace({
     setActiveState(project);
   }
 
+  const allowedDepartmentIds = useMemo(() => new Set(departments.map((item) => item.id)), [departments]);
+  const tags = useMemo(() => collectProjectTags(projects), [projects]);
+  const activeTags = useMemo(() => selectedTags.filter((tag) => tags.includes(tag)), [selectedTags, tags]);
   const visible = useMemo(() => {
-    const deptIds = departmentId
-      ? descendantIds(departments, departmentId)
-      : new Set(departments.map((item) => item.id));
-    return projects
-      .filter((project) => deptIds.has(project.departmentId))
-      .filter((project) =>
-        project.name.toLowerCase().includes(search.trim().toLowerCase()),
-      );
-  }, [departmentId, departments, projects, search]);
+    const deptIds = departmentId ? descendantIds(departments, departmentId) : null;
+    const keyword = search.trim().toLowerCase();
+    return projects.filter((project) =>
+      (!deptIds || isInDepartment(project, deptIds)) &&
+      project.name.toLowerCase().includes(keyword) &&
+      activeTags.every((tag) => project.tags?.includes(tag)),
+    );
+  }, [activeTags, departmentId, departments, projects, search]);
   const pageSize = view === "card" ? cardPageSize : listPageSize;
   const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
   const safePage = Math.min(page, pageCount);
   const pagedProjects = visible.slice((safePage - 1) * pageSize, safePage * pageSize);
   const downloadUrl = (project: PrototypeProject) => withBasePath(`/api/projects/${project.id}/download`);
+  const canManageProject = (project: PrototypeProject) => project.ownerId === actorId
+    || canManageAllDepartments || (canManage && allowedDepartmentIds.has(project.departmentId));
+
+  function renderActions(project: PrototypeProject) {
+    const management = canManageProject(project) ? {
+      edit: () => open(project, "edit"),
+      update: () => open(project, "update"),
+      publish: () => open(project, "public"),
+      share: () => open(project, "share"),
+      download: () => window.location.assign(downloadUrl(project)),
+      remove: () => setDeleteTarget(project),
+      message: setMessage,
+    } : undefined;
+    return <ProjectActionBar projectId={project.id} name={project.name} follows={follows} management={management} fromDepartment />;
+  }
 
   function open(project: PrototypeProject, next: Dialog) {
     setActive(project);
     setDialog(next);
     setError("");
     setName(project.name);
+    setCollaborationDepartmentIds(project.collaborationDepartmentIds ?? []);
+    setDraftTags(project.tags ?? []);
     setCategoryId(project.categoryId ?? "");
     setPublicEnabled(project.isPublic);
     setShareEnabled(project.shareEnabled);
@@ -307,6 +343,7 @@ export function AdminProjectsWorkspace({
       setProjects((items) => items.filter((item) => item.id !== project.id));
       setDeleteTarget(null);
       setMessage("原型已删除");
+      router.refresh();
     } else {
       setDeleteTarget(null);
       setError((await response.json()).message ?? "删除失败");
@@ -374,9 +411,7 @@ export function AdminProjectsWorkspace({
           >
             <span>{item.name}</span>
             <b>
-              {projects.filter((project) =>
-                descendantIds(departments, item.id).has(project.departmentId),
-              ).length}
+              {projects.filter((project) => isInDepartment(project, descendantIds(departments, item.id))).length}
             </b>
           </button>
           {renderDepartments(item.id, depth + 1)}
@@ -389,6 +424,11 @@ export function AdminProjectsWorkspace({
       <SuccessMessage message={message} onClose={() => setMessage("")} />
       <aside className={`admin-project-depts mobile-context-panel${mobileDepartmentsOpen ? " is-open" : ""}`} id="admin-project-department-panel">
         <header>部门范围</header>
+        <button type="button" className={`admin-dept-item${!departmentId ? " is-active" : ""}`} onClick={() => {
+          setDepartmentId("");
+          setPage(1);
+          setMobileDepartmentsOpen(false);
+        }}><span>全部</span><b>{projects.length}</b></button>
         {renderDepartments(null)}
       </aside>
       <button className={`mobile-context-backdrop${mobileDepartmentsOpen ? " is-open" : ""}`} type="button" aria-label="关闭部门范围" tabIndex={mobileDepartmentsOpen ? 0 : -1} onClick={() => setMobileDepartmentsOpen(false)} />
@@ -408,6 +448,9 @@ export function AdminProjectsWorkspace({
               />
               <Search size={15} />
             </label>
+            {tags.length ? (
+              <ProjectTagFilter options={tags} selected={activeTags} onChange={(next) => { setSelectedTags(next); setPage(1); }} />
+            ) : null}
             <span className="view-segment">
               <button
                 className={view === "card" ? "is-active" : ""}
@@ -427,39 +470,34 @@ export function AdminProjectsWorkspace({
           </div>
         </header>
         {error && !dialog ? <div className="inline-error">{error}</div> : null}
+        <ProjectFollowFeedback state={follows} />
         <div className="projects-results">
         {visible.length === 0 ? (
           <div className="empty-state"><FileCode2 size={42} /><b>暂无部门原型</b><p>当前部门范围内没有符合条件的原型</p></div>
         ) : view === "card" ? (
           <div className="prototype-grid">
             {pagedProjects.map((project, index) => (
-              <article className="prototype-card" key={project.id} role="link" tabIndex={0} aria-label={`打开原型 ${project.name}`} onClick={(event) => { if (!(event.target as HTMLElement).closest("a, button")) window.open(`${demoUrl}/project/${project.publicCode}/`, "_blank", "noopener,noreferrer"); }} onKeyDown={(event) => { if (event.key === "Enter") window.open(`${demoUrl}/project/${project.publicCode}/`, "_blank", "noopener,noreferrer"); }}>
-                <a
-                  className="prototype-preview"
-                  href={`${demoUrl}/project/${project.publicCode}/`}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {project.previewUrl ? (
-                    <Image
-                      src={project.previewUrl}
-                      fill
-                      sizes="360px"
-                      loading={index < 12 ? "eager" : "lazy"}
-                      unoptimized
-                      alt={`${project.name}首页预览`}
-                    />
-                  ) : (
-                    <span className={`preview-loading${project.previewStatus === "failed" ? " is-failed" : ""}`}>
-                      <LoaderCircle size={28} />
-                      {project.previewStatus === "failed" ? "预览图生成失败" : "预览图生成中"}
-                    </span>
-                  )}
-                  <i>
-                    <Eye size={14} />
-                    {project.visitCount}
-                  </i>
-                </a>
+              <article className="prototype-card" key={project.id}>
+                <div className="prototype-preview-shell">
+                  <a
+                    className="prototype-preview"
+                    href={`${demoUrl}/project/${project.publicCode}/`}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`打开原型 ${project.name}`}
+                  >
+                    {project.previewUrl ? (
+                      <Image src={project.previewUrl} alt="" fill sizes="360px" loading={index < 12 ? "eager" : "lazy"} unoptimized />
+                    ) : (
+                      <span className={`preview-loading${project.previewStatus === "failed" ? " is-failed" : ""}`}>
+                        <LoaderCircle size={28} aria-hidden="true" />
+                        {project.previewStatus === "failed" ? "预览图生成失败" : "预览图生成中"}
+                      </span>
+                    )}
+                    <i><Eye size={14} />{project.visitCount}</i>
+                  </a>
+                  {project.previewStatus === "failed" && canManageProject(project) && <ProjectPreviewRetry retry={() => void retryPreview(project)} />}
+                </div>
                 <div className="prototype-card-body">
                   <div className="prototype-title-row">
                     <a className="prototype-name" href={`${demoUrl}/project/${project.publicCode}/`} target="_blank" rel="noreferrer">{project.name}</a>
@@ -468,6 +506,7 @@ export function AdminProjectsWorkspace({
                       <span className={`status-tag${project.isPublic ? " status-tag-success" : ""}`}>{project.isPublic ? "已公开" : "未公开"}</span>
                     </span>
                   </div>
+                  <ProjectTagList tags={project.tags} />
                   <div className="prototype-meta">
                     <span>
                       {project.ownerName} · {project.departmentName}
@@ -475,37 +514,7 @@ export function AdminProjectsWorkspace({
                     <span>{formatDate(project.updatedAt)} 更新</span>
                   </div>
                 </div>
-                {canManage ? <div className={`prototype-actions${project.previewStatus === "failed" ? " is-dense" : ""}`}>
-                  <button type="button" title="编辑" aria-label="编辑" onClick={() => open(project, "edit")}>
-                    <Edit3 size={16} /><span className="action-label">编辑</span>
-                  </button>
-                  <button type="button" title="更新" aria-label="更新" onClick={() => open(project, "update")}>
-                    <RefreshCw size={16} /><span className="action-label">更新</span>
-                  </button>
-                  <button type="button" title="公开" aria-label="公开" onClick={() => open(project, "public")}>
-                    <Eye size={16} /><span className="action-label">公开</span>
-                  </button>
-                  <button type="button" title="分享" aria-label="分享" onClick={() => open(project, "share")}>
-                    <Share2 size={16} /><span className="action-label">分享</span>
-                  </button>
-                  <button type="button" title="下载原型" aria-label="下载原型" onClick={() => window.location.assign(downloadUrl(project))}>
-                    <Download size={16} /><span className="action-label">下载</span>
-                  </button>
-                  {project.previewStatus === "failed" ? (
-                    <button type="button" title="重新生成预览图" aria-label="重新生成预览图" onClick={() => void retryPreview(project)}>
-                      <RefreshCw size={16} /><span className="action-label">重试</span>
-                    </button>
-                  ) : null}
-                  <button
-                    className="danger"
-                    type="button"
-                    title="删除原型"
-                    aria-label={`删除原型 ${project.name}`}
-                    onClick={() => setDeleteTarget(project)}
-                  >
-                    <Trash2 size={16} /><span className="action-label">删除</span>
-                  </button>
-                </div> : null}
+                {renderActions(project)}
               </article>
             ))}
           </div>
@@ -522,7 +531,7 @@ export function AdminProjectsWorkspace({
                   <th>分享</th>
                   <th>访问量</th>
                   <th>更新时间</th>
-                  {canManage ? <th>操作</th> : null}
+                  <th>操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -538,66 +547,23 @@ export function AdminProjectsWorkspace({
                       >
                         {project.name}
                       </a>
+                      <ProjectTagList tags={project.tags} />
+                      {project.previewStatus === "failed" && (
+                        <div className="table-preview-failure">
+                          <span>预览图生成失败</span>
+                          {canManageProject(project) && <ProjectPreviewRetry retry={() => void retryPreview(project)} />}
+                        </div>
+                      )}
                     </td>
                     <td>{project.ownerName}</td>
                     <td>{project.departmentName}</td>
                     <td>
                       {project.isPublic ? project.categoryName : "未公开"}
                     </td>
-                    <td>{project.shareEnabled ? (canManage ? <span className="table-share-cell"><a className="table-share-link" href={`${demoUrl}/share/${project.shareCode}/`} target="_blank" rel="noreferrer" title={`${demoUrl}/share/${project.shareCode}/`}><Share2 size={13} /><span>{demoUrl}/share/{project.shareCode}/</span></a><button className="icon-button table-copy-share" type="button" title="复制分享链接和密码" onClick={() => void copyShare(project)}><Copy size={14} /></button></span> : "已开启") : "已关闭"}</td>
+                    <td>{project.shareEnabled ? (canManageProject(project) ? <span className="table-share-cell"><a className="table-share-link" href={`${demoUrl}/share/${project.shareCode}/`} target="_blank" rel="noreferrer" title={`${demoUrl}/share/${project.shareCode}/`}><Share2 size={13} /><span>{demoUrl}/share/{project.shareCode}/</span></a><button className="icon-button table-copy-share" type="button" title="复制分享链接和密码" onClick={() => void copyShare(project)}><Copy size={14} /></button></span> : "已开启") : "已关闭"}</td>
                     <td>{project.visitCount}</td>
                     <td>{formatDate(project.updatedAt)}</td>
-                    {canManage ? <td>
-                      <div className="table-actions">
-                        <button
-                          className="icon-button"
-                          title="编辑"
-                          onClick={() => open(project, "edit")}
-                        >
-                          <Edit3 size={16} />
-                        </button>
-                        <button
-                          className="icon-button"
-                          title="更新"
-                          onClick={() => open(project, "update")}
-                        >
-                          <RefreshCw size={16} />
-                        </button>
-                        <button
-                          className="icon-button"
-                          title="公开"
-                          onClick={() => open(project, "public")}
-                        >
-                          <Eye size={16} />
-                        </button>
-                        <button
-                          className="icon-button"
-                          title="分享"
-                          onClick={() => open(project, "share")}
-                        >
-                          <Share2 size={16} />
-                        </button>
-                        <button
-                          className="icon-button"
-                          title="下载原型"
-                          onClick={() => window.location.assign(downloadUrl(project))}
-                        >
-                          <Download size={16} />
-                        </button>
-                        {project.previewStatus === "failed" ? (
-                          <button className="icon-button" title="重新生成预览图" onClick={() => void retryPreview(project)}>
-                            <RefreshCw size={16} />
-                          </button>
-                        ) : null}
-                        <button
-                          className="icon-button danger"
-                          title="删除"
-                          onClick={() => setDeleteTarget(project)}
-                        >
-                          <Trash2 size={16} />
-                        </button>
-                      </div>
-                    </td> : null}
+                    <td>{renderActions(project)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -608,7 +574,7 @@ export function AdminProjectsWorkspace({
         {visible.length ? <Pagination total={visible.length} page={safePage} pageSize={pageSize} pageSizeOptions={view === "card" ? [12, 24, 48] : [20, 50, 100]} onPageChange={setPage} onPageSizeChange={(value) => { if (view === "card") setCardPageSize(value); else setListPageSize(value); setPage(1); }} /> : null}
       </div>
 
-      <ConfirmDialog open={Boolean(deleteTarget)} title={deleteTarget ? `删除“${deleteTarget.name}”？` : "删除原型？"} description="原型文件、预览和分享入口将一并删除，此操作无法恢复。" onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) void remove(deleteTarget); }} />
+      <ConfirmDialog open={Boolean(deleteTarget)} title={deleteTarget ? `删除“${deleteTarget.name}”？` : "删除原型？"} description="原型的所有版本、变更报告、预览和分享入口将一并删除，此操作无法恢复。" onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) void remove(deleteTarget); }} />
 
       {dialog && active ? (
         <div className="modal-backdrop">
@@ -635,21 +601,31 @@ export function AdminProjectsWorkspace({
             <div className="modal-body">
               <div className="dialog-form">
                 {dialog === "edit" ? (
-                  <label className="form-field">
-                    <span className="form-label">名称</span>
-                    <input
-                      className="ui-input"
-                      value={name}
-                      onChange={(event) => setName(event.target.value)}
+                  <>
+                    <label className="form-field">
+                      <span className="form-label">名称</span>
+                      <input
+                        className="ui-input"
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                      />
+                    </label>
+                    <ProjectCollaborationSelect
+                      departments={collaborationDepartments}
+                      primaryId={active.departmentId}
+                      selected={collaborationDepartmentIds}
+                      onChange={setCollaborationDepartmentIds}
+                      editableIds={canManageAllDepartments || active.ownerId === actorId ? undefined : allowedDepartmentIds}
                     />
-                  </label>
+                    <ProjectTagEditor options={tags} selected={draftTags} onChange={setDraftTags} disabled={loading} />
+                  </>
                 ) : dialog === "update" ? (
                   <>
                     <PrototypeUploadPicker disabled={loading} selection={uploadSelection} onError={setError} onChange={setUploadSelection} />
                     {uploadProgress ? <PrototypeUploadProgressBar progress={uploadProgress} /> : null}
                     <div className="replace-note">
                       <RefreshCw size={16} />
-                      更新成功后删除旧文件，不保留历史版本。
+                      新文件将成为当前版本。旧版本可在版本历史中预览，并继续占用存储空间。
                     </div>
                   </>
                 ) : dialog === "public" ? (
@@ -736,7 +712,7 @@ export function AdminProjectsWorkspace({
                 disabled={loading || (dialog === "update" && !uploadSelection)}
                 onClick={() =>
                   dialog === "edit"
-                    ? void patch({ name })
+                    ? void patch({ name, collaborationDepartmentIds, tags: draftTags })
                     : dialog === "update"
                       ? void updateFile()
                       : dialog === "public"

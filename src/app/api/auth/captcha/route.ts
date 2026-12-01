@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createCaptchaSvg, createCaptchaText, createCaptchaToken } from "@/lib/captcha";
+import { authCookieRequiresSecureTransport } from "@/lib/session";
 
 export async function GET() {
   const answer = createCaptchaText();
@@ -13,7 +14,7 @@ export async function GET() {
   response.cookies.set("prototype_captcha", token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    secure: authCookieRequiresSecureTransport(),
     maxAge: 300,
     path: "/",
   });

@@ -4,9 +4,9 @@ import { getCurrentUser } from "@/lib/auth";
 import { listUsers } from "@/lib/data";
 import { query, withTransaction } from "@/lib/db";
 import { getAllowedDepartmentIds } from "@/lib/department-scope";
-import { demoStore } from "@/lib/demo-store";
+import { demoStore, removeDemoProject } from "@/lib/demo-store";
 import { isDemoMode } from "@/lib/env";
-import { removeStoredFile, removeStoredPrototype } from "@/lib/file-storage";
+import { removeProjectFiles } from "@/lib/file-storage";
 import { rejectInvalidOrigin } from "@/lib/security";
 import { readRequestJson } from "@/lib/request-json";
 
@@ -87,6 +87,7 @@ export async function PATCH(request: Request, routeContext: { params: Promise<{ 
         if (project.ownerId === target.id) {
           project.departmentId = department.id;
           project.departmentName = department.name;
+          project.collaborationDepartmentIds = project.collaborationDepartmentIds?.filter((id) => id !== department.id);
         }
       });
     }
@@ -131,6 +132,11 @@ export async function PATCH(request: Request, routeContext: { params: Promise<{ 
         "update projects set department_id = $1 where owner_id = $2",
         [parsed.data.departmentId, id],
       );
+      await client.query(
+        `delete from project_collaboration_departments c using projects p
+          where c.project_id = p.id and c.department_id = p.department_id and p.owner_id = $1`,
+        [id],
+      );
     }
     if (parsed.data.role === "admin") {
       await client.query("delete from admin_department_scopes where admin_id = $1", [id]);
@@ -162,24 +168,26 @@ export async function DELETE(request: Request, routeContext: { params: Promise<{
     return NextResponse.json({ message: "系统至少需要保留一名超级管理员" }, { status: 400 });
   }
   if (isDemoMode) {
-    const projectIds = new Set(demoStore.projects.filter((item) => item.ownerId === id).map((item) => item.id));
-    demoStore.projects = demoStore.projects.filter((item) => item.ownerId !== id);
-    projectIds.forEach((projectId) => demoStore.sharePasswords.delete(projectId));
+    demoStore.projects.filter((item) => item.ownerId === id).forEach(removeDemoProject);
     const index = demoStore.users.findIndex((item) => item.id === id);
     if (index >= 0) demoStore.users.splice(index, 1);
     return NextResponse.json({ ok: true });
   }
 
   const projects = await withTransaction(async (client) => {
+    await client.query("select id from users where id = $1 for update", [id]);
     const result = await client.query<{ html_path: string; preview_path: string | null }>(
-      "select html_path, preview_path from projects where owner_id = $1 for update",
+      "select html_path, preview_path from projects where owner_id = $1 order by id for update",
+      [id],
+    );
+    const history = await client.query<{ html_path: string; preview_path: string | null }>(
+      `select a.html_path, a.preview_path
+         from project_version_archives a join projects p on p.id = a.project_id where p.owner_id = $1`,
       [id],
     );
     await client.query("delete from users where id = $1", [id]);
-    return result.rows;
+    return [...result.rows, ...history.rows];
   });
-  await Promise.all(
-    projects.flatMap((project) => [removeStoredPrototype(project.html_path), removeStoredFile(project.preview_path)]),
-  ).catch((error) => console.error("已删除用户，但部分原型文件清理失败", error));
+  await removeProjectFiles(projects);
   return NextResponse.json({ ok: true });
 }

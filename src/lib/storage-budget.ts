@@ -2,7 +2,7 @@ import type { PoolClient, QueryResultRow } from "pg";
 import { readFile, statfs } from "node:fs/promises";
 import path from "node:path";
 import { query } from "@/lib/db";
-import { demoStore } from "@/lib/demo-store";
+import { demoStore, getDemoProjectStorageBytes } from "@/lib/demo-store";
 import { env, isDemoMode } from "@/lib/env";
 import { DEFAULT_USER_STORAGE_QUOTA_BYTES } from "@/lib/storage-quota";
 
@@ -116,13 +116,13 @@ export async function getStorageUsageBytes(ownerId?: string, client?: PoolClient
     return demoStore.projects
       .filter((project) => !ownerId || project.ownerId === ownerId)
       .reduce(
-      (total, project) => total + project.fileSize + project.previewSize,
+      (total, project) => total + getDemoProjectStorageBytes(project),
       0,
     );
   }
   const result = await runQuery<{ total: string }>(client,
-    `select coalesce(sum(file_size + preview_size), 0)::text as total
-       from projects where ($1::uuid is null or owner_id = $1)`,
+    `select coalesce(sum(storage_bytes), 0)::text as total
+       from project_storage_usage where ($1::uuid is null or owner_id = $1)`,
     [ownerId ?? null],
   );
   return Number(result.rows[0]?.total ?? 0);

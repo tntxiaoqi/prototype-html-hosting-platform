@@ -1,4 +1,18 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { withBasePath } from "@/lib/app-path";
+
+function preserveVersionHistoryLink(request: NextRequest) {
+  const headers = new Headers(request.headers);
+  headers.delete("x-prototype-history-return-to");
+  const { pathname, searchParams } = request.nextUrl;
+  if (/^\/(?:admin\/)?projects\/[a-z0-9-]{1,80}\/versions$/.test(pathname)) {
+    const version = searchParams.get("version");
+    if (version && /^[1-9]\d{0,9}$/.test(version)) {
+      headers.set("x-prototype-history-return-to", `${withBasePath(pathname)}?version=${version}`);
+    }
+  }
+  return NextResponse.next({ request: { headers } });
+}
 
 export function proxy(request: NextRequest) {
   if (process.env.NODE_ENV === "production") {
@@ -11,25 +25,28 @@ export function proxy(request: NextRequest) {
     const demoHost = demoUrl
       ? new URL(demoUrl).hostname
       : "prototype-demo.example.com";
-    if (manageHost === demoHost) return NextResponse.next({ request });
     const isViewerPath =
       request.nextUrl.pathname.startsWith("/project/") ||
-      request.nextUrl.pathname.startsWith("/share/");
+      request.nextUrl.pathname.startsWith("/share/") ||
+      request.nextUrl.pathname.startsWith("/version-viewer/");
 
-    if (host === manageHost && isViewerPath) {
+    if (manageHost !== demoHost && host === manageHost && isViewerPath) {
       const target = request.nextUrl.clone();
       target.host = demoHost;
       return NextResponse.redirect(target);
     }
-    if (host === demoHost && !isViewerPath && !request.nextUrl.pathname.startsWith("/_next/")) {
+    if (manageHost !== demoHost && host === demoHost && !isViewerPath && !request.nextUrl.pathname.startsWith("/_next/")) {
       const target = request.nextUrl.clone();
       target.host = manageHost;
       return NextResponse.redirect(target);
     }
   }
-  return NextResponse.next({ request });
+  return preserveVersionHistoryLink(request);
 }
 
 export const config = {
-  matcher: ["/((?!api/projects(?:/[^/]+/file)?/?$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)"],
+  matcher: [
+    "/version-viewer/:path*",
+    "/((?!api/projects(?:/[^/]+/file)?/?$|api/mcp/projects(?:/[^/]+)?/?$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+  ],
 };

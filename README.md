@@ -76,7 +76,7 @@
 | --- | --- |
 | 原型接入 | 单 HTML、ZIP、RAR、项目文件夹；支持 `index.html` 与 `preview.html` 入口 |
 | 在线访问 | 原型文件及相对路径资源同域访问，自动生成 WebP 首页截图 |
-| 资产管理 | 分组、业务分类、搜索、卡片/列表视图、替换更新、下载与删除 |
+| 资产管理 | 分组、业务分类、搜索、卡片/列表视图、版本历史、下载与删除 |
 | 分享控制 | 独立分享链接、开关、截止时间、访问密码、分享信息复制 |
 | 团队协作 | 我的原型、部门原型、公开广场、部门范围管理 |
 | 权限模型 | 超级管理员、管理员、普通用户三级角色 |
@@ -169,6 +169,43 @@ docker compose -f deploy/compose.yml --profile standalone-proxy up -d --build
 - 分享原型：`https://你的域名/manage/share/{code}`
 
 `NEXT_PUBLIC_BASE_PATH` 在构建时和运行时必须保持一致。详细步骤见 [部署说明](./docs/部署说明.md)、[自动部署说明](./docs/自动部署说明.md)、[同域路径接入说明](./docs/同域路径接入说明.md) 和 [备份与恢复说明](./docs/备份与恢复说明.md)。
+
+## 版本历史与 AI 变更分析
+
+「我的原型」和「部门原型」的「版本历史」可打开每次上传的版本。历史文件占用项目负责人的存储配额。已有原型在升级后以当前留存的文件作为 v1。
+
+超级管理员可在「系统管理 → AI 助手配置」选择服务商和模型，测试连接并保存。Codex 使用 OpenAI 开放平台的 API Key。DeepSeek 和 Codex 分别保存模型并加密存储密钥。已有部署的 `DEEPSEEK_API_KEY` 可继续作为 DeepSeek 的初始密钥。新原型默认开启 AI 变更分析，项目负责人可在「版本历史」调整开关。更新会把提取的界面、文案、说明、弹窗、交互及布局证据发送给当前服务。切换服务商后，各项目需要重新开启分析。
+
+报告记录默认隐藏的弹窗、操作入口和可识别的触发关系，并对比页面区块顺序、布局声明及响应式条件。随原型打包并由页面直接引用的本地脚本和样式可作为证据文件。动态显示条件及浏览器中的实际布局需要结合原型核对。项目负责人可对已有报告点击「重新分析」。
+
+## 钉钉更新通知
+
+用户在「个人中心」绑定企业钉钉账号后，可在「我的原型」或「部门原型」关注原型。发布新版后，钉钉应用发送带版本历史链接的工作通知。取消关注或解绑会停止后续通知，发送时会再次检查用户的原型访问权限。
+
+在钉钉开放平台创建企业内部应用，将应用凭据写入服务端 `.env`，并按应用可见范围向需要绑定的组织成员开放。
+
+| 环境变量 | 取值 |
+| --- | --- |
+| `DINGTALK_CLIENT_ID` | 应用的 Client ID |
+| `DINGTALK_CLIENT_SECRET` | 应用的 Client Secret |
+| `DINGTALK_AGENT_ID` | 应用的 AgentId |
+| `DINGTALK_REDIRECT_URI` | 可选，显式填写已登记的完整地址，须与管理站点的 `/api/dingtalk/callback` 一致 |
+
+在钉钉登录设置中登记回调 URL，默认使用管理站点的 `/api/dingtalk/callback`。应用部署在 `/manage` 时，完整地址形如 `https://你的域名/manage/api/dingtalk/callback`。配置个人身份读取权限 `Contact.User.Read`、按 UnionID 获取组织用户及发送工作通知的权限，应用发布后重启平台。发给用户的版本链接使用平台的 `MANAGE_URL`，该地址需能从用户的钉钉客户端访问。[用户授权说明](https://open.dingtalk.com/document/orgapp/tutorial-obtaining-user-personal-information) · [根据 UnionID 获取用户](https://open.dingtalk.com/document/orgapp-server/query-a-user-by-the-union-id) · [发送工作通知](https://open.dingtalk.com/document/orgapp/asynchronous-sending-of-enterprise-session-messages)
+
+## 原型更新邮件
+
+在「个人资料 → 邮件通知」保存选填邮箱，再关注有权限查看的原型。发布新版后会收到带版本历史链接的邮件。清空邮箱或取消关注即可停止接收。
+
+在服务端 `.env` 填写 `SMTP_HOST` 和发件地址 `SMTP_FROM`。需要 SMTP 认证时同时填写 `SMTP_USER`、`SMTP_PASSWORD`。端口 `SMTP_PORT` 默认为 `587`，使用 STARTTLS，端口 `465` 使用直接 TLS。服务重启后读取配置；待发邮件保存在数据库中。邮件链接使用 `MANAGE_URL`，收件人需要能访问该地址。[SMTP 配置文档](https://nodemailer.com/smtp)
+
+## MCP 接入
+
+本机需要 Node.js 22 及 npm。登录后打开「MCP 接入」，生成 Token，选择 Codex 或 Cursor，填写工作区并复制配置。将设置合并到用户级客户端配置，重载客户端，再用 `prototype_get` 检查连接。Codex 需要绝对工作区路径。提供 MCP 工作区范围的 Cursor 客户端可使用当前打开的目录。
+
+通过 AI 新建原型时，指定工作区内的 HTML、ZIP、RAR 或静态产物目录。更新原型时，在原型操作栏复制 ID，告诉 AI 将指定文件或目录发布到该原型。MCP 接受最多 50 MiB 的文件与解压后内容，发布时也会检查现有存储配额。
+
+MCP 需要 PostgreSQL 和不同来源的 HTTPS `MANAGE_URL` 与 `DEMO_URL`。网关在管理入口将 `project/`、`share/` 与 `version-viewer/` 转到预览入口，在预览入口仅开放这些路径。使用已有 Nginx 的 IP 部署可参考 [Nginx 配置示例](./deploy/nginx-ip-mcp.conf.example)，并用 `APP_HOST_BIND=127.0.0.1` 和 `APP_HOST_PORT=18082` 将应用绑定到网关的本机上游。应用构建会打包并发布固定版本的连接器。
 
 ## 质量检查
 

@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { query } from "@/lib/db";
 import { demoStore } from "@/lib/demo-store";
@@ -9,7 +9,7 @@ import { DEFAULT_USER_STORAGE_QUOTA_BYTES } from "@/lib/storage-quota";
 
 export const DEMO_SESSION_COOKIE = "prototype_demo_session";
 
-function mapProfile(row: Record<string, unknown>): UserProfile {
+export function mapProfile(row: Record<string, unknown>): UserProfile {
   return {
     id: String(row.id),
     account: String(row.account),
@@ -56,7 +56,13 @@ export async function getCurrentUser(options: { allowMustChangePassword?: boolea
 
 export async function requireUser() {
   const user = await getCurrentUser({ allowMustChangePassword: true });
-  if (!user) redirect("/login");
+  if (!user) {
+    const returnTo = (await headers()).get("x-prototype-history-return-to");
+    if (returnTo && /^\/(?:[\w-]+\/)*(?:admin\/)?projects\/[a-z0-9-]{1,80}\/versions\?version=[1-9]\d{0,9}$/.test(returnTo)) {
+      redirect(`/login?returnTo=${encodeURIComponent(returnTo)}`);
+    }
+    redirect("/login");
+  }
   if (user.mustChangePassword) redirect("/change-password");
   return user;
 }

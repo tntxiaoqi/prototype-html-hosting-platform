@@ -99,3 +99,12 @@ export async function removeStoredPrototype(entryPath: string | null | undefined
     : entryPath;
   await rm(resolveStoredPath(target), { recursive: true, force: true });
 }
+
+export async function removeProjectFiles(files: { html_path: string; preview_path: string | null }[]) {
+  const results = await Promise.allSettled(
+    files.flatMap((file) => [removeStoredPrototype(file.html_path), removeStoredFile(file.preview_path)]),
+  );
+  for (const result of results) {
+    if (result.status === "rejected") console.error("原型文件清理失败", result.reason);
+  }
+}

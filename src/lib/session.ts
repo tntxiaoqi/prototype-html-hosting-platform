@@ -1,3 +1,4 @@
+import { isIPv4 } from "node:net";
 import { SignJWT, jwtVerify } from "jose";
 import type { ResponseCookie } from "next/dist/compiled/@edge-runtime/cookies";
 import { env } from "@/lib/env";
@@ -34,12 +35,34 @@ export async function verifySessionToken(token: string) {
   }
 }
 
+export function authCookieRequiresSecureTransport() {
+  if (process.env.NODE_ENV !== "production") return false;
+  if (process.env.ALLOW_HTTP_AUTH === "true" && !env.authCookieDomain) {
+    try {
+      const { protocol, hostname } = new URL(env.manageUrl);
+      if (protocol === "http:" && isIPv4(hostname)) return false;
+    } catch {
+      return true;
+    }
+  }
+  if (process.env.ALLOW_LAN_HTTP_AUTH !== "true" || env.authCookieDomain) return true;
+
+  try {
+    const { protocol, hostname } = new URL(env.manageUrl);
+    const isPrivateIp = isIPv4(hostname) &&
+      /^(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/.test(hostname);
+    return protocol !== "http:" || !isPrivateIp;
+  } catch {
+    return true;
+  }
+}
+
 export function sessionCookieOptions(): Partial<ResponseCookie> {
   return {
     domain: env.authCookieDomain || undefined,
     path: "/",
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: authCookieRequiresSecureTransport(),
     sameSite: "lax",
     maxAge: SESSION_MAX_AGE_SECONDS,
     priority: "high",

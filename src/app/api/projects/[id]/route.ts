@@ -3,19 +3,22 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { getProjectById } from "@/lib/data";
-import { query } from "@/lib/db";
-import { demoStore } from "@/lib/demo-store";
+import { query, withTransaction } from "@/lib/db";
+import { demoStore, removeDemoProject } from "@/lib/demo-store";
 import { isDemoMode } from "@/lib/env";
-import { removeStoredFile, removeStoredPrototype } from "@/lib/file-storage";
+import { removeProjectFiles } from "@/lib/file-storage";
+import { collaborationDepartmentIdsSchema, InvalidCollaborationDepartments, resolveCollaborationDepartments, saveCollaborationDepartments } from "@/lib/project-collaboration";
 import { canManageProject } from "@/lib/project-permission";
+import { projectTagsSchema } from "@/lib/project-tags";
 import { rejectInvalidOrigin } from "@/lib/security";
-import { isPrototypeEntryName } from "@/lib/prototype-entry";
 import { readRequestJson } from "@/lib/request-json";
 import { encryptSharePassword } from "@/lib/share-password-crypto";
 
 const schema = z.object({
   name: z.string().trim().min(1).max(80).optional(),
   groupId: z.string().min(1).nullable().optional(),
+  collaborationDepartmentIds: collaborationDepartmentIdsSchema.optional(),
+  tags: projectTagsSchema.optional(),
   isPublic: z.boolean().optional(),
   categoryId: z.string().min(1).nullable().optional(),
   shareEnabled: z.boolean().optional(),
@@ -77,7 +80,16 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
 
   if (isDemoMode) {
     const storedProject = demoStore.projects.find((item) => item.id === project.id)!;
+    if (input.collaborationDepartmentIds) {
+      try {
+        storedProject.collaborationDepartmentIds = await resolveCollaborationDepartments(user, storedProject, input.collaborationDepartmentIds);
+      } catch (error) {
+        if (!(error instanceof InvalidCollaborationDepartments)) throw error;
+        return NextResponse.json({ message: error.message }, { status: 400 });
+      }
+    }
     if (input.name !== undefined) storedProject.name = input.name;
+    if (input.tags !== undefined) storedProject.tags = input.tags;
     if (input.groupId !== undefined) storedProject.groupId = input.groupId;
     if (input.categoryId !== undefined) storedProject.categoryId = input.categoryId;
     if (input.isPublic !== undefined) storedProject.isPublic = input.isPublic;
@@ -112,6 +124,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     assignments.push(`${column} = $${values.length}`);
   };
   if (input.name !== undefined) add("name", input.name);
+  if (input.tags !== undefined) add("tags", input.tags);
   if (input.groupId !== undefined) add("group_id", input.groupId);
   if (input.categoryId !== undefined) add("category_id", input.categoryId);
   if (input.isPublic !== undefined) add("is_public", input.isPublic);
@@ -129,7 +142,38 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     assignments.push("share_version = share_version + 1");
   }
   values.push(project.id);
-  await query(`update projects set ${assignments.join(", ")} where id = $${values.length}`, values);
+  const updated = await withTransaction(async (client) => {
+    const { rows } = await client.query<{ owner_id: string; department_id: string }>(
+      "select owner_id, department_id from projects where id = $1 for update",
+      [project.id],
+    );
+    if (!rows[0]) return { status: 404, message: "原型不存在或无权操作" };
+    const ownership = { ownerId: rows[0].owner_id, departmentId: rows[0].department_id };
+    if (!(await canManageProject(user, ownership, client))) {
+      return { status: 404, message: "原型不存在或无权操作" };
+    }
+    if (input.collaborationDepartmentIds) {
+      const saved = await client.query<{ department_id: string }>(
+        "select department_id from project_collaboration_departments where project_id = $1",
+        [project.id],
+      );
+      try {
+        const departments = await resolveCollaborationDepartments(
+          user,
+          { ...ownership, collaborationDepartmentIds: saved.rows.map((row) => row.department_id) },
+          input.collaborationDepartmentIds,
+          client,
+        );
+        await saveCollaborationDepartments(client, project.id, departments);
+      } catch (error) {
+        if (!(error instanceof InvalidCollaborationDepartments)) throw error;
+        return { status: 400, message: error.message };
+      }
+    }
+    await client.query(`update projects set ${assignments.join(", ")} where id = $${values.length}`, values);
+    return null;
+  });
+  if (updated) return NextResponse.json({ message: updated.message }, { status: updated.status });
   return NextResponse.json({ project: await getProjectById(project.id) });
 }
 
@@ -145,26 +189,24 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
   }
 
   if (isDemoMode) {
-    const index = demoStore.projects.findIndex((item) => item.id === project.id);
-    if (index >= 0) demoStore.projects.splice(index, 1);
-    const bundled = isPrototypeEntryName(project.htmlPath);
-    const root = bundled ? project.htmlPath.replace(/\/[^/]+$/, "") : project.htmlPath;
-    [...demoStore.htmlFiles.keys()].forEach((key) => {
-      if (key === project.htmlPath || (bundled && key.startsWith(`${root}/`))) demoStore.htmlFiles.delete(key);
-    });
-    demoStore.sharePasswords.delete(project.id);
-    demoStore.previewFiles.delete(project.id);
+    removeDemoProject(project);
     return NextResponse.json({ ok: true });
   }
 
-  const deleted = await query<{ html_path: string; preview_path: string | null }>(
-    "delete from projects where id = $1 returning html_path, preview_path",
-    [project.id],
-  );
-  const stored = deleted.rows[0];
-  await Promise.all([
-    removeStoredPrototype(stored?.html_path ?? project.htmlPath),
-    removeStoredFile(stored?.preview_path ?? project.previewPath),
-  ]).catch((error) => console.error("原型文件清理失败", error));
+  const files = await withTransaction(async (client) => {
+    const current = await client.query<{ html_path: string; preview_path: string | null }>(
+      "select html_path, preview_path from projects where id = $1 and department_id = $2 for update",
+      [project.id, project.departmentId],
+    );
+    if (!current.rows[0]) return null;
+    const history = await client.query<{ html_path: string; preview_path: string | null }>(
+      "select html_path, preview_path from project_version_archives where project_id = $1",
+      [project.id],
+    );
+    await client.query("delete from projects where id = $1", [project.id]);
+    return [...current.rows, ...history.rows];
+  });
+  if (!files) return NextResponse.json({ message: "原型不存在或无权操作" }, { status: 404 });
+  await removeProjectFiles(files);
   return NextResponse.json({ ok: true });
 }
