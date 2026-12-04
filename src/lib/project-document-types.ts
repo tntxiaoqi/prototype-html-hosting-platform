@@ -14,6 +14,8 @@ export const documentKindLabels: Record<DocumentKind, string> = {
 export const maxDocumentBytes = 1024 * 1024;
 export const maxDocumentImageBytes = 5 * 1024 * 1024;
 export const maxDocumentDescriptionLength = 500;
+export const maxMcpDocumentImageBytes = 50 * 1024 * 1024;
+export const maxMcpDocumentImages = 20;
 
 const imageExtensions: Record<string, string> = {
   ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif",

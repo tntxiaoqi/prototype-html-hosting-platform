@@ -1,8 +1,9 @@
 import type { NextRequest } from "next/server";
-import { createDingTalkAuthorizationUrl } from "@/lib/dingtalk";
+import { createDingTalkAuthorizationUrl, DingTalkError } from "@/lib/dingtalk";
+import { isDemoMode } from "@/lib/env";
 import {
   createDingTalkState, dingTalkRedirect, getDingTalkBindingSession,
-  isDingTalkBindingAvailable, isDingTalkRequestAllowed, privateRedirect, setDingTalkStateCookie,
+  isDingTalkRequestAllowed, privateRedirect, setDingTalkStateCookie,
 } from "@/lib/dingtalk-binding";
 
 export async function POST(request: NextRequest) {
@@ -11,8 +12,11 @@ export async function POST(request: NextRequest) {
   }
   const identity = await getDingTalkBindingSession(request);
   if (!identity) return dingTalkRedirect(request, "/login");
-  if (!isDingTalkBindingAvailable()) return dingTalkRedirect(request, "/profile", "unavailable");
-
-  const { state, cookie } = createDingTalkState(identity.userId, identity.session);
-  return setDingTalkStateCookie(privateRedirect(createDingTalkAuthorizationUrl(state)), cookie);
+  if (isDemoMode) return dingTalkRedirect(request, "/profile", "unavailable");
+  try {
+    const { state, cookie } = createDingTalkState(identity.userId, identity.session);
+    return setDingTalkStateCookie(privateRedirect(await createDingTalkAuthorizationUrl(state)), cookie);
+  } catch (error) {
+    return dingTalkRedirect(request, "/profile", error instanceof DingTalkError ? "unavailable" : "failed");
+  }
 }

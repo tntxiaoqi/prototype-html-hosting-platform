@@ -2,6 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { appBasePath, prefixWithBasePath } from "@/lib/app-path";
+import { loadDingTalkCredentials } from "@/lib/dingtalk-config";
 import { env, isDemoMode } from "@/lib/env";
 
 const API = "https://api.dingtalk.com";
@@ -45,34 +46,32 @@ export function dingTalkManageUrl(pathname: string) {
   return new URL(prefixWithBasePath(pathname, basePath), base.origin);
 }
 
-function config() {
-  const clientId = process.env.DINGTALK_CLIENT_ID?.trim();
-  const clientSecret = process.env.DINGTALK_CLIENT_SECRET?.trim();
-  const rawAgentId = process.env.DINGTALK_AGENT_ID?.trim() ?? "";
-  const agentId = Number(rawAgentId);
-  const canonical = dingTalkManageUrl(CALLBACK_PATH);
-  const override = process.env.DINGTALK_REDIRECT_URI?.trim();
-  const redirect = override ? webUrl(override) : canonical;
+export function dingTalkCallbackUrl() {
+  const url = dingTalkManageUrl(CALLBACK_PATH);
+  return url && (url.protocol === "https:" || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) ? url : undefined;
+}
+
+async function config() {
+  const redirect = dingTalkCallbackUrl();
   const sessionKey = process.env.SESSION_SIGNING_SECRET ?? env.sessionSigningSecret;
-  const usableProtocol = canonical && (canonical.protocol === "https:" ||
-    ["localhost", "127.0.0.1", "[::1]"].includes(canonical.hostname));
-  if (!clientId || !clientSecret || !/^[1-9]\d*$/.test(rawAgentId) || !Number.isSafeInteger(agentId) ||
-      !redirect || redirect.href !== canonical?.href || !usableProtocol || !sessionKey || sessionKey.length < 32) return undefined;
-  return { clientId, clientSecret, agentId, redirect };
+  if (!redirect || !sessionKey || sessionKey.length < 32) return undefined;
+  const settings = await loadDingTalkCredentials();
+  if (!settings?.clientSecret) return undefined;
+  return { clientId: settings.clientId, clientSecret: settings.clientSecret, agentId: Number(settings.agentId), redirect };
 }
 
-export function isDingTalkConfigured() {
-  return Boolean(config());
+export async function isDingTalkConfigured() {
+  return Boolean(await config());
 }
 
-function configuredApp() {
-  const app = config();
+async function configuredApp() {
+  const app = await config();
   if (!app) throw new DingTalkError("平台尚未配置钉钉通知", false);
   return app;
 }
 
-export function createDingTalkAuthorizationUrl(state: string) {
-  const app = configuredApp();
+export async function createDingTalkAuthorizationUrl(state: string) {
+  const app = await configuredApp();
   const url = new URL("https://login.dingtalk.com/oauth2/auth");
   url.search = new URLSearchParams({
     client_id: app.clientId,
@@ -119,14 +118,20 @@ function postJson(body: object): RequestInit {
   return { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
 }
 
-async function fetchAppToken(app: ReturnType<typeof configuredApp>, request: typeof fetch) {
+type AppCredentials = { clientId: string; clientSecret: string };
+
+async function fetchAppToken(app: AppCredentials, request: typeof fetch) {
   const response = await callDingTalk(request, `${API}/v1.0/oauth2/accessToken`, postJson({
     appKey: app.clientId, appSecret: app.clientSecret,
   }));
   return parseReply(z.object({ accessToken: accessTokenSchema, expireIn: z.number().finite().positive() }), response);
 }
 
-async function organizationToken(app: ReturnType<typeof configuredApp>, request: typeof fetch) {
+export async function testDingTalkConnection(app: AppCredentials) {
+  await fetchAppToken(app, fetch);
+}
+
+async function organizationToken(app: AppCredentials, request: typeof fetch) {
   if (request !== fetch) return (await fetchAppToken(app, request)).accessToken;
   const configKey = JSON.stringify([app.clientId, app.clientSecret]);
   if (appTokenCache?.configKey === configKey && appTokenCache.expiresAt > Date.now()) return appTokenCache.token;
@@ -156,7 +161,7 @@ async function callOrganization(request: typeof fetch, endpoint: string, token: 
 }
 
 export async function exchangeDingTalkIdentity(code: string, request: typeof fetch = fetch) {
-  const app = configuredApp();
+  const app = await configuredApp();
   const tokenResponse = await callDingTalk(request, `${API}/v1.0/oauth2/userAccessToken`, postJson({
     clientId: app.clientId, clientSecret: app.clientSecret, code, grantType: "authorization_code",
   }));
@@ -191,7 +196,7 @@ export async function sendDingTalkLink(
   request: typeof fetch = fetch,
   tokenRequest: typeof fetch = request,
 ) {
-  const app = configuredApp();
+  const app = await configuredApp();
   const target = webUrl(message.url);
   if (!userIdSchema.safeParse(dingUserId).success || !target) {
     throw new DingTalkError("钉钉通知的收件人或链接无效", false);

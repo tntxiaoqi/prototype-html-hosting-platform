@@ -166,7 +166,7 @@ async function deliver(job: Job, request: typeof fetch): Promise<DeliveryStatus>
 }
 
 export async function processNextDocumentNotification(request: typeof fetch = fetch) {
-  if (!isDingTalkConfigured()) return false;
+  if (!await isDingTalkConfigured()) return false;
   const job = await claimJob();
   if (!job) return false;
   if (job.status === "failed") return true;
@@ -184,7 +184,7 @@ export async function processNextDocumentNotification(request: typeof fetch = fe
 }
 
 export function startDocumentNotificationWorker() {
-  if (globalThis.__documentNotificationWorkerStarted || !isDingTalkConfigured()) return;
+  if (globalThis.__documentNotificationWorkerStarted) return;
   globalThis.__documentNotificationWorkerStarted = true;
 
   async function poll() {

@@ -6,6 +6,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { withBasePath } from "@/lib/app-path";
 import { copyText } from "@/lib/client-clipboard";
 import { formatMcpClientConfig, type McpClient, type McpClientSystem } from "@/lib/mcp-client-config";
+import { McpUsageGuide } from "./mcp-usage-guide";
 import styles from "./mcp-settings.module.css";
 
 const tokenEndpoint = withBasePath("/api/profile/mcp-token");
@@ -17,13 +18,13 @@ const clients = {
   codex: {
     label: "Codex",
     file: "~/.codex/config.toml",
-    reload: "重新打开会话，在 MCP 服务器列表确认 oxygen-prototype 已连接。CLI 可用 codex mcp list 查看配置，用 /mcp 查看会话连接状态。",
+    reload: "重新打开 Codex 和当前项目。",
     docs: "https://learn.chatgpt.com/docs/extend/mcp?surface=cli",
   },
   cursor: {
     label: "Cursor",
     file: "~/.cursor/mcp.json",
-    reload: "重载 Cursor，在设置的 MCP 页面确认 oxygen-prototype 已连接。",
+    reload: "重新打开 Cursor 和当前项目。",
     docs: "https://cursor.com/docs/mcp",
   },
 };
@@ -131,19 +132,27 @@ export function McpSettings({ enabled, manageUrl }: { enabled: boolean; manageUr
 
   return (
     <div className={`page-panel-body ${styles.body}`}>
-      <p className={styles.intro}>连接本机的 Codex 或 Cursor，让 AI 查询原型、上传文件并发布新版本。</p>
+      <div className={styles.overview}>
+        <p className={styles.intro}>把氧屋连接到电脑上的 Codex 或 Cursor。连接后，可以直接让 AI 找原型、查看历史版本，或上传文件。</p>
+        <nav className={styles.jumpLinks} aria-label="本页导航">
+          {available ? <a href="#mcp-setup">首次连接</a> : null}
+          <a href="#mcp-guide">使用说明</a>
+          <a href="#mcp-faq">常见问题</a>
+        </nav>
+      </div>
       {available ? (
-        <>
+        <div id="mcp-setup" className={styles.setup}>
+          <div className={styles.setupForm}>
           <section className={styles.section} aria-labelledby="mcp-token-heading">
             <header className={styles.sectionHeader}>
-              <h2 id="mcp-token-heading">MCP Token</h2>
+              <h2 id="mcp-token-heading">1. 准备个人凭证</h2>
               {status ? (
                 <span className={status.configured ? styles.active : styles.inactive}>
                   {status.configured ? "已生成" : "未生成"}
                 </span>
               ) : null}
             </header>
-            <p>Token 绑定当前账号。刷新或撤销后，旧配置立即失效。</p>
+            <p>首次连接时生成 Token。客户端用它以你的身份访问平台，请自己保管。</p>
             <div className={styles.actions}>
               {status?.configured ? (
                 <>
@@ -190,7 +199,7 @@ export function McpSettings({ enabled, manageUrl }: { enabled: boolean; manageUr
           {error && !manualConfig ? <p className={`field-error ${styles.error}`} role="alert">{error}</p> : null}
 
           <section className={styles.section} aria-labelledby="mcp-client-heading">
-            <header className={styles.sectionHeader}><h2 id="mcp-client-heading">客户端配置</h2></header>
+            <header className={styles.sectionHeader}><h2 id="mcp-client-heading">2. 选择客户端并复制配置</h2></header>
             <div className={styles.selectors}>
               <label className="form-field">
                 <span className="form-label">客户端</span>
@@ -253,19 +262,20 @@ export function McpSettings({ enabled, manageUrl }: { enabled: boolean; manageUr
             {message ? <p className={styles.success} role="status">{message}</p> : null}
           </section>
 
-          <section className={styles.section} aria-labelledby="mcp-usage-heading">
-            <header className={styles.sectionHeader}><h2 id="mcp-usage-heading">连接与发布</h2></header>
+          </div>
+          <section className={styles.section + " " + styles.connect} aria-labelledby="mcp-usage-heading">
+            <header className={styles.sectionHeader}><h2 id="mcp-usage-heading">3. 安装配置并检查连接</h2></header>
             <ol className={styles.steps}>
-              <li>在本机安装 Node.js 22。把复制的配置交给 {selected.label}，让它合并到 <code>{selected.file}</code> 并保留已有服务器配置。</li>
+              <li>电脑需要 Node.js 22 或更新版本。第一次安装可请团队同事协助。 <a className={styles.link} href="https://nodejs.org/en/download" target="_blank" rel="noreferrer">下载 Node.js</a></li>
+              <li>打开 <code>{selected.file}</code>，把上一步复制的配置合并进去。如果已有氧屋配置，只替换 <code>oxygen-prototype</code> 这一项。配置文件含个人 Token，请在本机编辑。</li>
               <li>{selected.reload}</li>
-              <li>在「我的原型」或「部门原型」点「复制原型 ID」，再告诉 AI「把当前工作区的 dist 更新到原型 &lt;原型 ID&gt;」。</li>
-              <li>重新复制配置即可使用文档工具。告诉 AI「把工作区的说明.md 上传到原型 &lt;原型 ID&gt;」。省略类型时归入「其他」。更新已有文档时，请提供文档 ID。</li>
+              <li>在聊天框输入 <strong>请检查氧屋原型 MCP 是否已连接，连接后列出我能查看的原型。</strong></li>
             </ol>
             <a className={styles.link} href={selected.docs} target="_blank" rel="noreferrer">
-              {selected.label} MCP 文档<ExternalLink size={14} aria-hidden="true" />
+              {selected.label} 配置帮助<ExternalLink size={14} aria-hidden="true" />
             </a>
           </section>
-        </>
+        </div>
       ) : (
         <div className={styles.unavailable} role="status">
           <span className={styles.availabilityIcon} aria-hidden="true"><ShieldAlert size={18} /></span>
@@ -275,6 +285,7 @@ export function McpSettings({ enabled, manageUrl }: { enabled: boolean; manageUr
           </div>
         </div>
       )}
+      <McpUsageGuide />
       {confirmation ? (
         <ConfirmDialog
           open

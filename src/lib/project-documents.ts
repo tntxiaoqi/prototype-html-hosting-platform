@@ -5,7 +5,7 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { withTransaction } from "@/lib/db";
 import {
-  attachDocumentImages, documentContentImageIds, loadDocumentImage, releaseDocumentImages, storeDocumentImage,
+  attachDocumentImages, documentContentImageIds, imageUnavailable, loadDocumentImage, releaseDocumentImages, storeDocumentImage,
 } from "@/lib/project-document-images";
 import { enqueueDocumentNotification } from "@/lib/document-notifications";
 import { isDemoMode } from "@/lib/env";
@@ -211,26 +211,46 @@ export function getDocumentForActor(actor: UserProfile, documentId: string, proj
   });
 }
 
+export function getVersionImageForActor(actor: UserProfile, documentId: string, version: number, imageId: string) {
+  return withDocumentProject(actor, { documentId }, false, async (client, user, project) => {
+    const doc = await requireDocument(client, project.id, user.id, documentId);
+    const content = await loadVersion(client, doc.id, version);
+    if (!documentContentImageIds(content, project.id).includes(imageId)) throw imageUnavailable();
+    return loadDocumentImage(project.id, imageId, client);
+  });
+}
+
 export async function saveDocumentForActor(actor: UserProfile, input: DocumentSaveInput) {
   const data = parseDocumentSave(input);
   if (!input.documentId && (!input.projectId || data.name === undefined)) {
     throw new DocumentError("请填写文档名称", 400, "INVALID_DOCUMENT_NAME");
   }
   // Keep the serialized fields stable for existing MCP operation records.
-  const { format, externalUrl, name, kind, tags, markdown, expectedVersion } = data;
+  const { format, externalUrl, name, kind, tags, markdown, expectedVersion, description, html, imageIds } = data;
+  const uploadedImages = input.uploadedImages;
+  if (uploadedImages && (format !== "image" || imageIds !== undefined || !uploadedImages.length)) {
+    throw new DocumentError("文档格式与上传图片不一致", 400, "INVALID_DOCUMENT_IMAGE");
+  }
   const markdownData = { name, kind, tags, markdown, expectedVersion };
+  const operationData = format === "markdown" ? markdownData : {
+    name, kind, tags, expectedVersion, format, externalUrl, description, html, imageIds,
+    uploads: uploadedImages?.map(({ bytes, mimeType }) => [mimeType, createHash("sha256").update(bytes).digest("hex")]),
+  };
   const fingerprintFields = input.documentId
-    ? ["document_update", input.documentId, markdownData]
-    : ["document_create", input.projectId, markdownData];
+    ? ["document_update", input.documentId, operationData]
+    : ["document_create", input.projectId, operationData];
   const operation = input.operationId && {
     id: input.operationId,
     fingerprint: createHash("sha256").update(JSON.stringify(fingerprintFields)).digest("hex"),
   };
-  if (operation && (format !== "markdown" || externalUrl !== null || !z.uuid().safeParse(operation.id).success
+  if (operation && (!z.uuid().safeParse(operation.id).success
     || (!input.documentId && data.expectedVersion !== undefined))) {
     throw new DocumentError("发布请求 ID 无效", 400, "INVALID_OPERATION_ID");
   }
-  if (isDemoMode) return saveDemoDocument(actor, input, data);
+  if (isDemoMode) {
+    if (uploadedImages) throw new DocumentError("当前模式不支持批量上传文档图片", 409, "MCP_UNAVAILABLE");
+    return saveDemoDocument(actor, input, data);
+  }
   return withDocumentProject(actor, input, true, async (client, user, project, canManage) => {
     if (operation) {
       const recorded = await getRecordedPublication<{ version: number; documentId?: string }>(client, user.id, operation).catch((error) => {
@@ -254,7 +274,14 @@ export async function saveDocumentForActor(actor: UserProfile, input: DocumentSa
 
     if (doc) requireExpectedDocumentVersion(data.expectedVersion, doc.currentVersion, doc.id, !input.documentId);
     const previous = doc && await loadVersion(client, doc.id, doc.currentVersion);
-    const content = applyDocumentFields(data, previous);
+    if (previous && uploadedImages && previous.format !== "image") {
+      throw new DocumentError("此文档的格式与请求不一致", 409, "DOCUMENT_FORMAT_MISMATCH");
+    }
+    const fields = uploadedImages ? {
+      ...data,
+      imageIds: await Promise.all(uploadedImages.map((image) => storeDocumentImage(project.id, image, client))),
+    } : data;
+    const content = applyDocumentFields(fields, previous);
     let row = previous;
     if (!previous || !sameDocumentContent(previous, content)) {
       const version = nextDocumentVersion(doc?.lastVersion ?? 0);

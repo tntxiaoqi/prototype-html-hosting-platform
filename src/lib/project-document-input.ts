@@ -1,6 +1,7 @@
 import "server-only";
 
 import { z } from "zod";
+import type { DocumentImage } from "@/lib/project-document-images";
 import {
   documentFileFormat, documentFormats, documentKinds, documentNameKey, maxDocumentBytes,
   maxDocumentDescriptionLength, orderedDocumentImages, type DocumentContent,
@@ -38,6 +39,7 @@ export type DocumentSaveInput = z.input<typeof saveSchema> & {
   projectId?: string;
   documentId?: string;
   operationId?: string;
+  uploadedImages?: DocumentImage[];
 };
 
 function hasControlCharacter(value: string) {

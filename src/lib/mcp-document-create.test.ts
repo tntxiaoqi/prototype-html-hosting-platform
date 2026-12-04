@@ -61,4 +61,36 @@ describe("MCP 新建文档", () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ documentId, currentVersion: 2, code: "DOCUMENT_EXISTS" });
   });
+
+  it("将 HTML 和链接文档交给现有的版本化保存逻辑", async () => {
+    const html = "<p>验收结果</p>";
+    expect((await POST(upload({}, html, "验收.html"))).status).toBe(201);
+    expect(saveDocumentForActor).toHaveBeenLastCalledWith(actor, {
+      projectId, operationId, format: "html", html, kind: "other", name: "验收.html",
+    });
+
+    const form = new FormData();
+    const input = { projectId, operationId, format: "link", name: "用例表", externalUrl: "https://example.test/cases", description: "回归用例" };
+    for (const [key, value] of Object.entries(input)) form.set(key, value);
+    expect((await POST(new Request("https://example.test", { method: "POST", body: form }))).status).toBe(201);
+    expect(saveDocumentForActor).toHaveBeenLastCalledWith(actor, { ...input, kind: "other" });
+  });
+
+  it("一次传入有序图片及描述，遇到无效附件时不保存文档", async () => {
+    const form = new FormData();
+    for (const [key, value] of Object.entries({ projectId, operationId, name: "验收对比", description: "前后两张" })) form.set(key, value);
+    const first = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 1]);
+    const second = Uint8Array.from([255, 216, 255, 2]);
+    form.append("images", new File([first], "before.png"));
+    form.append("images", new File([second], "after.jpg"));
+    const send = () => POST(new Request("https://example.test", { method: "POST", body: form }));
+    expect((await send()).status).toBe(201);
+    expect(saveDocumentForActor).toHaveBeenLastCalledWith(actor, {
+      projectId, operationId, format: "image", name: "验收对比", description: "前后两张", kind: "other",
+      uploadedImages: [{ mimeType: "image/png", bytes: Buffer.from(first) }, { mimeType: "image/jpeg", bytes: Buffer.from(second) }],
+    });
+    form.append("images", new File(["invalid"], "broken.png"));
+    expect((await send()).status).toBe(400);
+    expect(saveDocumentForActor).toHaveBeenCalledTimes(1);
+  });
 });

@@ -85,7 +85,7 @@ export async function getDingTalkBindingSession(request: NextRequest) {
   return user && session ? { userId: user.id, session } : null;
 }
 
-export function isDingTalkBindingAvailable() {
+export async function isDingTalkBindingAvailable() {
   return !isDemoMode && isDingTalkConfigured();
 }
 

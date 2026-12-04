@@ -190,7 +190,7 @@ async function processNextNotification(channel: NotificationChannel, request: ty
 }
 
 export async function processNextProjectNotification(request: typeof fetch = fetch) {
-  return isDingTalkConfigured() && processNextNotification("dingtalk", request);
+  return await isDingTalkConfigured() && processNextNotification("dingtalk", request);
 }
 
 export async function processNextProjectEmail() {
@@ -199,7 +199,6 @@ export async function processNextProjectEmail() {
 
 export function startProjectNotificationWorker() {
   if (globalThis.__prototypeNotificationWorkerStarted) return;
-  if (!isDingTalkConfigured() && !isNotificationEmailConfigured()) return;
   globalThis.__prototypeNotificationWorkerStarted = true;
 
   async function poll(processNext: () => Promise<boolean>, channel: NotificationChannel) {
@@ -213,6 +212,6 @@ export function startProjectNotificationWorker() {
     setTimeout(() => void poll(processNext, channel), delay).unref();
   }
 
-  if (isDingTalkConfigured()) void poll(processNextProjectNotification, "dingtalk");
+  void poll(processNextProjectNotification, "dingtalk");
   if (isNotificationEmailConfigured()) void poll(processNextProjectEmail, "email");
 }

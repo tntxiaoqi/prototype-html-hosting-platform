@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDingTalkAuthorizationUrl, DingTalkError, exchangeDingTalkIdentity, isDingTalkConfigured, sendDingTalkUpdate } from "@/lib/dingtalk";
 import { createDingTalkState, verifyDingTalkState } from "@/lib/dingtalk-binding";
+import { loadDingTalkCredentials } from "@/lib/dingtalk-config";
+
+vi.mock("@/lib/dingtalk-config", () => ({ loadDingTalkCredentials: vi.fn() }));
 
 beforeEach(() => {
-  vi.stubEnv("DINGTALK_CLIENT_ID", "ding_app");
-  vi.stubEnv("DINGTALK_CLIENT_SECRET", "example_secret");
-  vi.stubEnv("DINGTALK_AGENT_ID", "123456789");
-  vi.stubEnv("DINGTALK_REDIRECT_URI", "");
+  vi.mocked(loadDingTalkCredentials).mockResolvedValue({ clientId: "ding_app", clientSecret: "example_secret", agentId: "123456789" });
   vi.stubEnv("MANAGE_URL", "https://example.com/manage/");
   vi.stubEnv("SESSION_SIGNING_SECRET", "test_only_session_key_00000000000000000000");
 });
@@ -14,9 +14,9 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("钉钉接口", () => {
-  it("生成企业应用授权网址和带管理端前缀的回调", () => {
-    expect(isDingTalkConfigured()).toBe(true);
-    const url = createDingTalkAuthorizationUrl("example_state");
+  it("生成企业应用授权网址和带管理端前缀的回调", async () => {
+    await expect(isDingTalkConfigured()).resolves.toBe(true);
+    const url = await createDingTalkAuthorizationUrl("example_state");
     expect(url.origin + url.pathname).toBe("https://login.dingtalk.com/oauth2/auth");
     expect(url.searchParams.get("client_id")).toBe("ding_app");
     expect(url.searchParams.get("redirect_uri")).toBe("https://example.com/manage/api/dingtalk/callback");
@@ -24,15 +24,15 @@ describe("钉钉接口", () => {
     expect(url.href).not.toContain("example_secret");
   });
 
-  it("不允许将授权码发到另一站点", () => {
-    vi.stubEnv("DINGTALK_REDIRECT_URI", "https://another.example.com/manage/api/dingtalk/callback");
-    expect(isDingTalkConfigured()).toBe(false);
+  it("拒绝非本机的 HTTP 管理地址", async () => {
+    vi.stubEnv("MANAGE_URL", "http://another.example.com/manage");
+    await expect(isDingTalkConfigured()).resolves.toBe(false);
   });
 
-  it("允许本机生产构建使用钉钉回环地址进行调试", () => {
+  it("允许本机生产构建使用钉钉回环地址进行调试", async () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("MANAGE_URL", "http://127.0.0.1:3200/manage");
-    expect(createDingTalkAuthorizationUrl("example_state").searchParams.get("redirect_uri"))
+    expect((await createDingTalkAuthorizationUrl("example_state")).searchParams.get("redirect_uri"))
       .toBe("http://127.0.0.1:3200/manage/api/dingtalk/callback");
   });
 

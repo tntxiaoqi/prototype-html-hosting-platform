@@ -10,7 +10,7 @@ import { documentImageReference } from "@/lib/project-document-image-path";
 import { maxDocumentImageBytes, orderedDocumentImages, type DocumentContent } from "@/lib/project-document-types";
 import { readUploadForm } from "@/lib/upload-form";
 
-type DocumentImage = { mimeType: string; bytes: Buffer };
+export type DocumentImage = { mimeType: string; bytes: Buffer };
 type DemoImage = DocumentImage & { projectId: string; createdAt: number; references: number };
 const demoImageTtl = 24 * 60 * 60 * 1000;
 const demoImages = new WeakMap<object, Map<string, DemoImage>>();
@@ -42,9 +42,15 @@ export async function readDocumentImageUpload(request: Request): Promise<Documen
   const invalid = () => new DocumentError("请选择 PNG、JPEG、WebP 或 GIF 图片", 400, "INVALID_DOCUMENT_IMAGE");
   const tooLarge = () => new DocumentError("图片最大为 5 MiB", 413, "DOCUMENT_IMAGE_TOO_LARGE");
   const form = await readUploadForm(request, maxDocumentImageBytes + 16 * 1024, tooLarge, invalid);
-  const file = form.get("file");
+  return readDocumentImageFile(form.get("file"));
+}
+
+export async function readDocumentImageFile(file: FormDataEntryValue | null): Promise<DocumentImage> {
+  const invalid = () => new DocumentError("请选择 PNG、JPEG、WebP 或 GIF 图片", 400, "INVALID_DOCUMENT_IMAGE");
   if (!(file instanceof File)) throw invalid();
-  if (file.size > maxDocumentImageBytes) throw tooLarge();
+  if (file.size > maxDocumentImageBytes) {
+    throw new DocumentError("图片最大为 5 MiB", 413, "DOCUMENT_IMAGE_TOO_LARGE");
+  }
   const bytes = Buffer.from(await file.arrayBuffer());
   const mimeType = imageType(bytes);
   if (!mimeType) throw invalid();

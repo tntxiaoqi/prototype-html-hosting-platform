@@ -6,9 +6,10 @@ import { withBasePath } from "@/lib/app-path";
 import { AI_PROVIDERS, aiProviders, type AiAssistantConfiguration, type AiProvider } from "@/lib/ai-assistant-providers";
 import styles from "./ai-assistant-settings.module.css";
 
-export function AiAssistantSettings({ initialConfiguration, demoMode }: {
+export function AiAssistantSettings({ initialConfiguration, demoMode, navigation }: {
   initialConfiguration: AiAssistantConfiguration;
   demoMode: boolean;
+  navigation: React.ReactNode;
 }) {
   const [configuration, setConfiguration] = useState(initialConfiguration);
   const [provider, setProvider] = useState(initialConfiguration.activeProvider);
@@ -56,7 +57,7 @@ export function AiAssistantSettings({ initialConfiguration, demoMode }: {
   }
 
   return (
-    <PagePanel title="AI 助手配置">
+    <PagePanel title="AI 助手配置" actions={navigation}>
       <form className={styles.form} onSubmit={submit} autoComplete="off">
         <label className="form-field">
           <span className="form-label">AI 服务商</span>

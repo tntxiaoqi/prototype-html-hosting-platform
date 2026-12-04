@@ -11,8 +11,6 @@ export async function GET(request: NextRequest) {
   }
   const identity = await getDingTalkBindingSession(request);
   if (!identity) return setDingTalkStateCookie(dingTalkRedirect(request, "/login"), "", true);
-  if (!isDingTalkBindingAvailable()) return setDingTalkStateCookie(dingTalkRedirect(request, "/profile", "unavailable"), "", true);
-
   const params = request.nextUrl.searchParams;
   const cookie = request.cookies.get(DINGTALK_STATE_COOKIE)?.value;
   if (params.getAll("state").length !== 1 || !verifyDingTalkState(cookie, params.get("state"), identity.userId, identity.session)) {
@@ -23,6 +21,7 @@ export async function GET(request: NextRequest) {
     return setDingTalkStateCookie(dingTalkRedirect(request, "/profile", status), "", true);
   }
 
+  if (!await isDingTalkBindingAvailable()) return finish("unavailable");
   const codes = params.getAll("authCode");
   if (params.has("error") || params.has("errorCode")) return finish("cancelled");
   if (codes.length !== 1 || !/^[^\s\p{C}]{1,1024}$/u.test(codes[0])) return finish("invalid");

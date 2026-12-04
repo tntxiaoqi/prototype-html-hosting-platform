@@ -173,7 +173,7 @@ docker compose -f deploy/compose.yml --profile standalone-proxy up -d --build
 
 「我的原型」和「部门原型」的「版本历史」可打开每次上传的版本。历史文件占用项目负责人的存储配额。已有原型在升级后以当前留存的文件作为 v1。
 
-超级管理员可在「系统管理 → AI 助手配置」选择服务商和模型，测试连接并保存。Codex 使用 OpenAI 开放平台的 API Key。DeepSeek 和 Codex 分别保存模型并加密存储密钥。已有部署的 `DEEPSEEK_API_KEY` 可继续作为 DeepSeek 的初始密钥。新原型默认开启 AI 变更分析，项目负责人可在「版本历史」调整开关。更新会把提取的界面、文案、说明、弹窗、交互及布局证据发送给当前服务。切换服务商后，各项目需要重新开启分析。
+超级管理员可在「系统配置 → AI 助手配置」选择服务商和模型，测试连接并保存。Codex 使用 OpenAI 开放平台的 API Key。DeepSeek 和 Codex 分别保存模型并加密存储密钥。已有部署的 `DEEPSEEK_API_KEY` 可继续作为 DeepSeek 的初始密钥。新原型默认开启 AI 变更分析，项目负责人可在「版本历史」调整开关。更新会把提取的界面、文案、说明、弹窗、交互及布局证据发送给当前服务。切换服务商后，各项目需要重新开启分析。
 
 报告记录默认隐藏的弹窗、操作入口和可识别的触发关系，并对比页面区块顺序、布局声明及响应式条件。随原型打包并由页面直接引用的本地脚本和样式可作为证据文件。动态显示条件及浏览器中的实际布局需要结合原型核对。项目负责人可对已有报告点击「重新分析」。
 
@@ -181,16 +181,9 @@ docker compose -f deploy/compose.yml --profile standalone-proxy up -d --build
 
 用户在「个人中心」绑定企业钉钉账号后，可在「我的原型」或「部门原型」关注原型。发布新版后，钉钉应用发送带版本历史链接的工作通知。取消关注或解绑会停止后续通知，发送时会再次检查用户的原型访问权限。
 
-在钉钉开放平台创建企业内部应用，将应用凭据写入服务端 `.env`，并按应用可见范围向需要绑定的组织成员开放。
+在钉钉开放平台创建企业内部应用，按应用可见范围向需要绑定的组织成员开放。超级管理员进入「系统配置 → 钉钉配置」，填写 Client ID、Client Secret 和 AgentId。测试连接用于验证应用凭据。保存后，应用密钥加密写入数据库。已有从环境变量接入的部署请在升级后把原应用凭据录入此页。
 
-| 环境变量 | 取值 |
-| --- | --- |
-| `DINGTALK_CLIENT_ID` | 应用的 Client ID |
-| `DINGTALK_CLIENT_SECRET` | 应用的 Client Secret |
-| `DINGTALK_AGENT_ID` | 应用的 AgentId |
-| `DINGTALK_REDIRECT_URI` | 可选，显式填写已登记的完整地址，须与管理站点的 `/api/dingtalk/callback` 一致 |
-
-在钉钉登录设置中登记回调 URL，默认使用管理站点的 `/api/dingtalk/callback`。应用部署在 `/manage` 时，完整地址形如 `https://你的域名/manage/api/dingtalk/callback`。配置个人身份读取权限 `Contact.User.Read`、按 UnionID 获取组织用户及发送工作通知的权限，应用发布后重启平台。发给用户的版本链接使用平台的 `MANAGE_URL`，该地址需能从用户的钉钉客户端访问。[用户授权说明](https://open.dingtalk.com/document/orgapp/tutorial-obtaining-user-personal-information) · [根据 UnionID 获取用户](https://open.dingtalk.com/document/orgapp-server/query-a-user-by-the-union-id) · [发送工作通知](https://open.dingtalk.com/document/orgapp/asynchronous-sending-of-enterprise-session-messages)
+在钉钉登录设置中登记页面显示的授权回调地址。配置个人身份读取权限 `Contact.User.Read`、按 UnionID 获取组织用户及发送工作通知的权限。发给用户的版本链接使用平台的 `MANAGE_URL`，该地址需能从用户的钉钉客户端访问。[用户授权说明](https://open.dingtalk.com/document/orgapp/tutorial-obtaining-user-personal-information) · [根据 UnionID 获取用户](https://open.dingtalk.com/document/orgapp-server/query-a-user-by-the-union-id) · [发送工作通知](https://open.dingtalk.com/document/orgapp/asynchronous-sending-of-enterprise-session-messages)
 
 ## 原型更新邮件
 
@@ -202,7 +195,14 @@ docker compose -f deploy/compose.yml --profile standalone-proxy up -d --build
 
 本机需要 Node.js 22 及 npm。登录后打开「MCP 接入」，生成 Token，选择 Codex 或 Cursor，填写工作区并复制配置。将设置合并到用户级客户端配置，重载客户端，再用 `prototype_get` 检查连接。Codex 需要绝对工作区路径。提供 MCP 工作区范围的 Cursor 客户端可使用当前打开的目录。
 
-通过 AI 新建原型时，指定工作区内的 HTML、ZIP、RAR 或静态产物目录。更新原型时，在原型操作栏复制 ID，告诉 AI 将指定文件或目录发布到该原型。MCP 接受最多 50 MiB 的文件与解压后内容，发布时也会检查现有存储配额。
+通过 AI 发布原型时，指定工作区内的 HTML、ZIP、RAR 或静态产物目录。更新原型时先查询当前版本，再发布指定文件或目录。MCP 接受最多 50 MiB 的文件与解压后内容，发布时也会检查现有存储配额。
+
+- 用 `prototype_list` 按名称、归属部门或标签查找有权访问的原型，再用 `document_list` 查看项目文档。列表返回 `nextOffset` 时，可将其作为下一次调用的 `offset`。
+- 用 `prototype_versions` 查看原型版本。向 `prototype_get` 传入 `version` 可获取对应版本的预览和 AI 变更报告。向 `document_get` 传入 `version` 可读取旧版正文，再用 `document_image_get` 读取该版本的图片附件。
+- `document_create` 和 `document_update` 接受 Markdown、HTML、链接和图片。Markdown 和 HTML 使用 `sourcePath`。链接使用 `format: "link"`、`name` 和 `externalUrl`。多图通过 `imagePaths` 按显示顺序传入，最多 20 张，单张 5 MiB，合计 50 MiB。链接和图片可填写 `description`，更新时使用当前版本作为 `expectedVersion`。
+
+已接入旧版连接器的客户端可从「MCP 接入」重新复制配置并重载客户端，以加载新工具。
+「MCP 接入 → 使用说明」包含首次连接步骤、可复制的提问示例和常见问题。
 
 MCP 需要 PostgreSQL 和不同来源的 HTTPS `MANAGE_URL` 与 `DEMO_URL`。网关在管理入口将 `project/`、`share/` 与 `version-viewer/` 转到预览入口，在预览入口仅开放这些路径。使用已有 Nginx 的 IP 部署可参考 [Nginx 配置示例](./deploy/nginx-ip-mcp.conf.example)，并用 `APP_HOST_BIND=127.0.0.1` 和 `APP_HOST_PORT=18082` 将应用绑定到网关的本机上游。应用构建会打包并发布固定版本的连接器。
 

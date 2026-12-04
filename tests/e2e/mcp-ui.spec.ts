@@ -7,6 +7,22 @@ async function login(page: Page, account: string) {
   expect(result.ok()).toBeTruthy();
 }
 
+test("MCP 使用说明在窄屏可阅读并复制示例", async ({ page, context }) => {
+  await page.request.post("/api/test/reset");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page, "admin");
+  await page.goto("/mcp");
+  await expect(page.getByRole("heading", { name: "使用说明" })).toBeVisible();
+  const example = page.getByRole("article").filter({ hasText: "把多张图片存为一份文档" });
+  await example.getByRole("button", { name: /复制示例/ }).click();
+  await expect(example.getByRole("button", { name: "已复制" })).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("合成一份");
+  await page.getByText("AI 找不到我的文件", { exact: true }).click();
+  await expect(page.getByText("先把文件移到配置时选的工作区目录", { exact: false })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
 test("原型管理员可复制卡片和列表中的原型 ID", async ({ context, page }) => {
   const reset = await page.request.post("/api/test/reset");
   expect(reset.ok()).toBeTruthy();

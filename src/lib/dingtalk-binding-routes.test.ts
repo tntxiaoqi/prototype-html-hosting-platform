@@ -5,6 +5,7 @@ import { GET as callback } from "@/app/api/dingtalk/callback/route";
 import { POST as unbind } from "@/app/api/dingtalk/unbind/route";
 import { getCurrentUser } from "@/lib/auth";
 import { query } from "@/lib/db";
+import { loadDingTalkCredentials } from "@/lib/dingtalk-config";
 import { SESSION_COOKIE } from "@/lib/session";
 
 vi.mock("@/lib/env", async (importOriginal) => {
@@ -13,6 +14,7 @@ vi.mock("@/lib/env", async (importOriginal) => {
 });
 vi.mock("@/lib/auth", () => ({ getCurrentUser: vi.fn() }));
 vi.mock("@/lib/db", () => ({ query: vi.fn() }));
+vi.mock("@/lib/dingtalk-config", () => ({ loadDingTalkCredentials: vi.fn() }));
 
 const base = "https://example.com/manage";
 const userId = "00000000-0000-4000-8000-000000000001";
@@ -22,10 +24,7 @@ const session = `${SESSION_COOKIE}=signed-example-session`;
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.stubEnv("DINGTALK_CLIENT_ID", "ding_app");
-  vi.stubEnv("DINGTALK_CLIENT_SECRET", "example_secret");
-  vi.stubEnv("DINGTALK_AGENT_ID", "123456789");
-  vi.stubEnv("DINGTALK_REDIRECT_URI", "");
+  vi.mocked(loadDingTalkCredentials).mockResolvedValue({ clientId: "ding_app", clientSecret: "example_secret", agentId: "123456789" });
   vi.stubEnv("MANAGE_URL", base);
   vi.stubEnv("SESSION_SIGNING_SECRET", "test_only_session_key_00000000000000000000");
   vi.mocked(getCurrentUser).mockResolvedValue(user);

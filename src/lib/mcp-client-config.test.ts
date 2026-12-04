@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { formatMcpClientConfig } from "./mcp-client-config";
+import connector from "../mcp-client/version.json";
 
 const manageUrl = "https://192.0.2.10:8082/manage/";
 const token = "test-token";
@@ -13,7 +14,7 @@ describe("MCP 客户端配置", () => {
       mcpServers: {
         "oxygen-prototype": {
           command: "cmd.exe",
-          args: ["/d", "/c", "npx", "--yes", "--package=https://192.0.2.10:8082/manage/mcp-client/oxygen-prototype-mcp-1.2.0.tgz", "--", "oxygen-prototype-mcp"],
+          args: ["/d", "/c", "npx", "--yes", "--package=https://192.0.2.10:8082/manage/mcp-client/oxygen-prototype-mcp-" + connector.version + ".tgz", "--", "oxygen-prototype-mcp"],
           env: {
             OXYGEN_MCP_URL: "https://192.0.2.10:8082/manage",
             OXYGEN_MCP_TOKEN: token,
@@ -31,7 +32,7 @@ describe("MCP 客户端配置", () => {
     expect(config.split("\n")).toEqual([
       '[mcp_servers.oxygen-prototype]',
       'command = "npx"',
-      'args = ["--yes", "--package=https://192.0.2.10:8082/manage/mcp-client/oxygen-prototype-mcp-1.2.0.tgz", "--", "oxygen-prototype-mcp"]',
+      'args = ["--yes", "--package=https://192.0.2.10:8082/manage/mcp-client/oxygen-prototype-mcp-' + connector.version + '.tgz", "--", "oxygen-prototype-mcp"]',
       '',
       '[mcp_servers.oxygen-prototype.env]',
       'OXYGEN_MCP_URL = "https://192.0.2.10:8082/manage"',

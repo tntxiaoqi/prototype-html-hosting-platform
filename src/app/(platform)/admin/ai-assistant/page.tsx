@@ -1,9 +1,5 @@
-import { AiAssistantSettings } from "@/components/ai-assistant-settings";
-import { requireSuperAdmin } from "@/lib/auth";
-import { getAiAssistantConfiguration } from "@/lib/ai-assistant-config";
-import { isDemoMode } from "@/lib/env";
+import { redirect } from "next/navigation";
 
-export default async function AiAssistantPage() {
-  await requireSuperAdmin();
-  return <AiAssistantSettings initialConfiguration={await getAiAssistantConfiguration()} demoMode={isDemoMode} />;
+export default function AiAssistantPage() {
+  redirect("/admin/system-settings");
 }

@@ -12,14 +12,14 @@ type ProfilePageProps = { searchParams: Promise<{ dingtalk?: string | string[] }
 
 export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   const [user, params] = await Promise.all([requireUser(), searchParams]);
-  const [binding, email] = await Promise.all([
+  const [binding, email, available] = await Promise.all([
     getDingTalkBinding(user.id),
     isDemoMode ? null : query<{ notification_email: string | null }>(
       "select notification_email from users where id = $1",
       [user.id],
     ).then(({ rows }) => rows[0]?.notification_email ?? null),
+    isDingTalkBindingAvailable(),
   ]);
-  const available = isDingTalkBindingAvailable();
   const result = typeof params.dingtalk === "string" && Object.hasOwn(dingTalkBindingMessages, params.dingtalk)
     ? params.dingtalk as keyof typeof dingTalkBindingMessages : undefined;
   const success = result === "bound" || result === "unbound";

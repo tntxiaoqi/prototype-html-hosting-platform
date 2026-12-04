@@ -46,13 +46,18 @@ export function demoCurrentVersion(project: PrototypeProject) {
   };
 }
 
-export async function loadVersionHistory(project: PrototypeProject, canManage: boolean): Promise<ProjectVersionHistory | null> {
+export async function loadVersionHistory(
+  project: PrototypeProject, canManage: boolean, { version = null, includeReport = true }: {
+    version?: number | null;
+    includeReport?: boolean;
+  } = {},
+): Promise<ProjectVersionHistory | null> {
   const viewerUrl = (version: number) => urlUnderBase(env.demoUrl, versionViewerPath(project.id, version));
   if (isDemoMode) {
     const versions = [demoCurrentVersion(project), ...[...(demoStore.archivedVersions.get(project.id) ?? [])].reverse()];
     return {
       projectName: project.name, canManage, analysisEnabled: false, analysisAvailable: false, analysisProvider: null,
-      versions: versions.map(({ version, uploadedAt, uploadedBy }) => ({
+      versions: versions.filter((entry) => version === null || entry.version === version).map(({ version, uploadedAt, uploadedBy }) => ({
         version, uploadedAt, uploadedBy, viewerUrl: viewerUrl(version),
         status: version === 1 ? "initial" : "disabled", report: null, error: null,
       })),
@@ -72,12 +77,14 @@ export async function loadVersionHistory(project: PrototypeProject, canManage: b
          from project_version_archives where project_id = $1
      )
      select v.version, v.uploaded_at, v.uploaded_by, p.name, p.analysis_enabled,
-            coalesce(a.status, 'initial') as status, a.report, a.error
+            coalesce(a.status, 'initial') as status,
+            case when $4::boolean then a.report end as report,
+            case when $4::boolean then a.error end as error
        from versions v join projects p on p.id = v.project_id
        left join project_version_analyses a on a.project_id = v.project_id and a.version = v.version
-       where p.department_id = $2 and p.deleted_at is null
+       where p.department_id = $2 and p.deleted_at is null and ($3::integer is null or v.version = $3)
       order by v.version desc`,
-    [project.id, project.departmentId],
+    [project.id, project.departmentId, version, includeReport],
   );
   const current = result.rows[0];
   if (!current) return null;

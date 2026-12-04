@@ -37,7 +37,7 @@ const routeTitles: Record<string, string> = {
   "/admin/projects": "部门原型",
   "/admin/categories": "业务分类",
   "/admin/analytics": "平台数据",
-  "/admin/ai-assistant": "AI 助手配置",
+  "/admin/system-settings": "系统配置",
   "/profile": "个人中心",
   "/notifications": "站内信",
   "/change-password": "修改密码",
@@ -54,7 +54,7 @@ const routeTrails: Record<string, string[]> = {
   "/admin/organization": ["系统管理", "部门人员"],
   "/admin/categories": ["系统管理", "业务分类"],
   "/admin/analytics": ["系统管理", "平台数据"],
-  "/admin/ai-assistant": ["系统管理", "AI 助手配置"],
+  "/admin/system-settings": ["系统管理", "系统配置"],
   "/profile": ["账号", "个人中心"],
   "/notifications": ["账号", "站内信"],
   "/change-password": ["账号", "修改密码"],
@@ -202,7 +202,7 @@ export function AppShell({ user, children, showNotifications = false }: {
               <NavLink href="/admin/organization" icon={<UsersRound size={17} />} label="部门人员" onNavigate={closeMobileNav} />
               {isSuperAdmin ? <NavLink href="/admin/categories" icon={<Tags size={17} />} label="业务分类" onNavigate={closeMobileNav} /> : null}
               <NavLink href="/admin/analytics" icon={<BarChart3 size={17} />} label="平台数据" onNavigate={closeMobileNav} />
-              {isSuperAdmin ? <NavLink href="/admin/ai-assistant" icon={<Settings2 size={17} />} label="AI 助手配置" onNavigate={closeMobileNav} /> : null}
+              {isSuperAdmin ? <NavLink href="/admin/system-settings" icon={<Settings2 size={17} />} label="系统配置" onNavigate={closeMobileNav} /> : null}
             </section>
           ) : null}
         </nav>

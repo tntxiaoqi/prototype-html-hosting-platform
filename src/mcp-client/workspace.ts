@@ -4,7 +4,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import JSZip from "jszip";
 import { findPrototypeEntryPath } from "../lib/prototype-entry";
-import { maxDocumentBytes } from "../lib/project-document-types";
+import {
+  documentFileFormat, documentImageMimeType, maxDocumentBytes, maxDocumentImageBytes, maxMcpDocumentImageBytes,
+} from "../lib/project-document-types";
 
 const maxUploadBytes = 50 * 1024 * 1024;
 const archiveDate = new Date("1980-01-01T00:00:00.000Z");
@@ -123,8 +125,31 @@ export async function readPrototypeSource(input: string, roots: string[]) {
 }
 
 export async function readMarkdownSource(input: string, roots: string[]) {
+  return readDocumentSource(input, roots, "markdown");
+}
+
+export async function readDocumentSource(input: string, roots: string[], expected?: "markdown" | "html") {
   const source = await selectSource(input, roots);
-  if (!/\.md$/i.test(source) || !(await lstat(source)).isFile()) throw new Error("请选择工作区内 UTF-8 编码的 .md 文件。");
-  const bytes = await readRegularFile(source, maxDocumentBytes, "Markdown 文件不能超过 1 MiB。");
+  const format = documentFileFormat(source);
+  if ((format !== "markdown" && format !== "html") || (expected && format !== expected) || !(await lstat(source)).isFile()) {
+    throw new Error(expected === "markdown"
+      ? "请选择工作区内 UTF-8 编码的 .md 文件。"
+      : "请选择工作区内格式匹配的 UTF-8 Markdown 或 HTML 文件。");
+  }
+  const bytes = await readRegularFile(source, maxDocumentBytes, "文本文档不能超过 1 MiB。");
   return new File([new Uint8Array(bytes)], path.basename(source));
+}
+
+export async function readDocumentImageSources(inputs: string[], roots: string[]) {
+  const files: File[] = [];
+  let remaining = maxMcpDocumentImageBytes;
+  for (const input of inputs) {
+    const source = await selectSource(input, roots);
+    const mimeType = documentImageMimeType(source);
+    if (!mimeType) throw new Error("请选择工作区内的 PNG、JPEG、WebP 或 GIF 图片。");
+    const bytes = await readRegularFile(source, Math.min(remaining, maxDocumentImageBytes), "每张图片不能超过 5 MiB，图片总大小不能超过 50 MiB。");
+    remaining -= bytes.byteLength;
+    files.push(new File([new Uint8Array(bytes)], path.basename(source), { type: mimeType }));
+  }
+  return files;
 }
