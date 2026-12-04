@@ -1,0 +1,104 @@
+.toolbar,
+.cardActions,
+.previewHeader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.toolbar {
+  flex-wrap: wrap;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  cursor: default;
+}
+
+.cardTitle,
+.previewHeader h1 {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+
+.fileInfo,
+.description {
+  color: var(--text-muted);
+}
+
+.fileInfo {
+  font-size: 12px;
+}
+
+.description {
+  display: -webkit-box;
+  margin: 6px 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.cardActions {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding: 10px 12px;
+  border-top: 1px solid var(--divider);
+}
+
+.cardActions :global(.ui-button) {
+  min-height: 32px;
+  padding-inline: 8px;
+  font-size: 12px;
+}
+
+.error {
+  margin: 0 0 8px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.uploadDialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  color: inherit;
+  background: var(--surface);
+}
+
+.uploadDialog::backdrop {
+  background: rgb(23 32 51 / 42%);
+}
+
+.previewPage {
+  display: flex;
+  min-height: 350px;
+  height: 100%;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.previewHeader {
+  flex-wrap: wrap;
+}
+
+.previewHeader h1 {
+  flex: 1;
+}
+
+.previewFrame {
+  width: 100%;
+  min-height: 300px;
+  flex: 1;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}

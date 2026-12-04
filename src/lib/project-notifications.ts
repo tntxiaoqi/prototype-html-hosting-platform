@@ -68,6 +68,7 @@ async function claimNextNotification(channel: NotificationChannel) {
          from project_update_notifications
         where channel = $4 and ((status = 'queued' and available_at <= now())
            or (status = 'running' and lease_until <= now()))
+          and exists (select 1 from projects p where p.id = project_update_notifications.project_id and p.deleted_at is null)
         order by available_at, project_id, version, user_id
         limit 1 for update skip locked
      )
@@ -94,7 +95,7 @@ async function getNotificationRecipient(client: PoolClient, job: NotificationJob
   if (!follower) return undefined;
 
   const project = await client.query<{ owner_id: string; department_id: string }>(
-    "select owner_id, department_id from projects where id = $1 for share",
+    "select owner_id, department_id from projects where id = $1 and deleted_at is null for share",
     [job.project_id],
   );
   const current = project.rows[0];

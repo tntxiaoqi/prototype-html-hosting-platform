@@ -80,6 +80,7 @@ function isInDepartment(project: PrototypeProject, departmentIds: ReadonlySet<st
 export function AdminProjectsWorkspace({
   initialProjects,
   departments,
+  managedDepartmentIds,
   collaborationDepartments,
   actorId,
   canManageAllDepartments,
@@ -89,6 +90,7 @@ export function AdminProjectsWorkspace({
 }: {
   initialProjects: PrototypeProject[];
   departments: Department[];
+  managedDepartmentIds: string[];
   collaborationDepartments: Department[];
   actorId: string;
   canManageAllDepartments: boolean;
@@ -107,6 +109,7 @@ export function AdminProjectsWorkspace({
   const [cardPageSize, setCardPageSize] = useState(12);
   const [listPageSize, setListPageSize] = useState(20);
   const [search, setSearch] = useState("");
+  const [followedOnly, setFollowedOnly] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [active, setActiveState] = useState<PrototypeProject | null>(null);
   const activeRef = useRef<PrototypeProject | null>(null);
@@ -125,6 +128,7 @@ export function AdminProjectsWorkspace({
   const [mobileDepartmentsOpen, setMobileDepartmentsOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<PrototypeProject | null>(null);
   const follows = useProjectFollows();
+  const followedIds = follows.projectIds;
 
   const pendingPreviewIds = projects
     .filter((project) => project.previewStatus === "pending")
@@ -194,7 +198,7 @@ export function AdminProjectsWorkspace({
     setActiveState(project);
   }
 
-  const allowedDepartmentIds = useMemo(() => new Set(departments.map((item) => item.id)), [departments]);
+  const allowedDepartmentIds = useMemo(() => new Set(managedDepartmentIds), [managedDepartmentIds]);
   const tags = useMemo(() => collectProjectTags(projects), [projects]);
   const activeTags = useMemo(() => selectedTags.filter((tag) => tags.includes(tag)), [selectedTags, tags]);
   const visible = useMemo(() => {
@@ -202,10 +206,11 @@ export function AdminProjectsWorkspace({
     const keyword = search.trim().toLowerCase();
     return projects.filter((project) =>
       (!deptIds || isInDepartment(project, deptIds)) &&
+      (!followedOnly || followedIds?.has(project.id)) &&
       project.name.toLowerCase().includes(keyword) &&
       activeTags.every((tag) => project.tags?.includes(tag)),
     );
-  }, [activeTags, departmentId, departments, projects, search]);
+  }, [activeTags, departmentId, departments, followedIds, followedOnly, projects, search]);
   const pageSize = view === "card" ? cardPageSize : listPageSize;
   const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
   const safePage = Math.min(page, pageCount);
@@ -342,7 +347,7 @@ export function AdminProjectsWorkspace({
     if (response.ok) {
       setProjects((items) => items.filter((item) => item.id !== project.id));
       setDeleteTarget(null);
-      setMessage("原型已删除");
+      setMessage("原型已移入回收站");
       router.refresh();
     } else {
       setDeleteTarget(null);
@@ -437,7 +442,7 @@ export function AdminProjectsWorkspace({
           <div>
             <h1>部门原型</h1>
           </div>
-          <div className="projects-toolbar-actions">
+          <div className="projects-toolbar-actions department-project-toolbar-actions">
             <button className="ui-button mobile-context-trigger" type="button" aria-controls="admin-project-department-panel" aria-expanded={mobileDepartmentsOpen} onClick={() => setMobileDepartmentsOpen(true)}><PanelLeft size={16} />部门</button>
             <label className="search-box">
               <input
@@ -448,9 +453,16 @@ export function AdminProjectsWorkspace({
               />
               <Search size={15} />
             </label>
-            {tags.length ? (
-              <ProjectTagFilter options={tags} selected={activeTags} onChange={(next) => { setSelectedTags(next); setPage(1); }} />
-            ) : null}
+            <div className="department-project-filters">
+              <label className="project-follow-filter">
+                <input type="checkbox" checked={followedOnly} disabled={!followedIds}
+                  onChange={(event) => { setFollowedOnly(event.target.checked); setPage(1); }} />
+                我关注的
+              </label>
+              {tags.length ? (
+                <ProjectTagFilter options={tags} selected={activeTags} onChange={(next) => { setSelectedTags(next); setPage(1); }} />
+              ) : null}
+            </div>
             <span className="view-segment">
               <button
                 className={view === "card" ? "is-active" : ""}
@@ -473,7 +485,7 @@ export function AdminProjectsWorkspace({
         <ProjectFollowFeedback state={follows} />
         <div className="projects-results">
         {visible.length === 0 ? (
-          <div className="empty-state"><FileCode2 size={42} /><b>暂无部门原型</b><p>当前部门范围内没有符合条件的原型</p></div>
+          <div className="empty-state"><FileCode2 size={42} /><b>{followedOnly ? "没有符合条件的关注原型" : "暂无部门原型"}</b>{!followedOnly && <p>当前部门范围内没有符合条件的原型</p>}</div>
         ) : view === "card" ? (
           <div className="prototype-grid">
             {pagedProjects.map((project, index) => (
@@ -574,7 +586,7 @@ export function AdminProjectsWorkspace({
         {visible.length ? <Pagination total={visible.length} page={safePage} pageSize={pageSize} pageSizeOptions={view === "card" ? [12, 24, 48] : [20, 50, 100]} onPageChange={setPage} onPageSizeChange={(value) => { if (view === "card") setCardPageSize(value); else setListPageSize(value); setPage(1); }} /> : null}
       </div>
 
-      <ConfirmDialog open={Boolean(deleteTarget)} title={deleteTarget ? `删除“${deleteTarget.name}”？` : "删除原型？"} description="原型的所有版本、变更报告、预览和分享入口将一并删除，此操作无法恢复。" onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) void remove(deleteTarget); }} />
+      <ConfirmDialog open={Boolean(deleteTarget)} title={deleteTarget ? `将“${deleteTarget.name}”移入回收站？` : "移入回收站？"} description="回收期间原型和分享链接将暂停访问。有删除权限的人可以从回收站恢复。" confirmLabel="移入回收站" onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) void remove(deleteTarget); }} />
 
       {dialog && active ? (
         <div className="modal-backdrop">

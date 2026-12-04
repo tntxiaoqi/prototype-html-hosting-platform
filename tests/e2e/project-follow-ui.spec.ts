@@ -72,3 +72,30 @@ test("demo mode hides unavailable following without blocking workspace actions",
   await card.getByRole("button", { name: "更新" }).click();
   await expect(page.getByRole("heading", { name: "更新原型" })).toBeVisible();
 });
+
+test("部门原型仅显示我关注的结果，并与搜索和卡片列表视图配合", async ({ page }) => {
+  expect((await page.request.post("/api/test/reset")).ok()).toBeTruthy();
+  await page.route("**/api/project-follows", (route) => route.fulfill({ json: { projectIds: ["project-1"] } }));
+  await page.route("**/api/projects/project-1/follow", (route) => route.fulfill({ json: { following: false } }));
+  await openWorkspace(page, "admin", "/admin/projects");
+  const filter = page.getByRole("checkbox", { name: "我关注的" });
+  const cards = page.locator(".prototype-card");
+  await expect(cards).toHaveCount(4);
+  await page.setViewportSize({ width: 390, height: 860 });
+  await expect(filter).toBeInViewport();
+  await filter.check();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.first()).toContainText("客户协作工作台");
+  const search = page.getByPlaceholder("搜索原型");
+  await search.fill("商品运营");
+  await expect(page.getByText("没有符合条件的关注原型")).toBeVisible();
+  await search.clear();
+  await page.getByTitle("列表视图").click();
+  const row = page.getByRole("row").filter({ hasText: "客户协作工作台" });
+  await expect(row).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "商品运营管理台" })).toHaveCount(0);
+  await row.getByRole("button", { name: "关注原型" }).click();
+  await expect(page.getByText("没有符合条件的关注原型")).toBeVisible();
+  await filter.uncheck();
+  await expect(page.getByRole("row").filter({ hasText: "商品运营管理台" })).toBeVisible();
+});

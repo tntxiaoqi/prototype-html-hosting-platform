@@ -2,6 +2,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { query } from "@/lib/db";
 import { demoStore } from "@/lib/demo-store";
+import { describeUserDepartments, mapUserDepartments, userDepartmentColumns } from "@/lib/department-memberships";
 import { isDemoMode } from "@/lib/env";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/session";
 import type { UserProfile } from "@/lib/types";
@@ -14,8 +15,7 @@ export function mapProfile(row: Record<string, unknown>): UserProfile {
     id: String(row.id),
     account: String(row.account),
     name: String(row.name),
-    departmentId: String(row.department_id),
-    departmentName: String(row.department_name ?? "未分配部门"),
+    ...mapUserDepartments(row),
     role: row.role as UserProfile["role"],
     status: row.status as UserProfile["status"],
     mustChangePassword: Boolean(row.must_change_password),
@@ -32,7 +32,7 @@ export async function getCurrentUser(options: { allowMustChangePassword?: boolea
     const account = (await cookies()).get(DEMO_SESSION_COOKIE)?.value;
     const user = demoStore.users.find((item) => item.account === account && item.status === "active") ?? null;
     if (user?.mustChangePassword && !options.allowMustChangePassword) return null;
-    return user;
+    return user && { ...user, ...describeUserDepartments(user, demoStore.departments) };
   }
 
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
@@ -43,7 +43,7 @@ export async function getCurrentUser(options: { allowMustChangePassword?: boolea
   const result = await query(
     `select u.id, u.account, u.name, u.department_id, d.name as department_name,
             u.role, u.status, u.must_change_password, u.temp_password_expires_at,
-            u.storage_quota_bytes, u.created_at
+            u.storage_quota_bytes, u.created_at, ${userDepartmentColumns}
        from users u
        join departments d on d.id = u.department_id
       where u.id = $1 and u.session_version = $2 and u.status = 'active'`,

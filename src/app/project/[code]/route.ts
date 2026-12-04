@@ -1,10 +1,10 @@
 import { getCurrentUser } from "@/lib/auth";
 import { decideProjectAccess } from "@/lib/access-policy";
 import { getProjectByCode } from "@/lib/data";
-import { getAllowedDepartmentIds } from "@/lib/department-scope";
+import { getProjectAccessDepartmentIds } from "@/lib/department-scope";
 import { withBasePath } from "@/lib/app-path";
 import { getProjectHtml, recordProjectVisit } from "@/lib/project-content";
-import { prototypeHtmlResponse, redirectToLogin, viewerMessagePage } from "@/lib/viewer-response";
+import { prototypeHtmlResponse, redirectToLogin, viewerAnnotationScope, viewerAnnotationVersion, viewerMessagePage } from "@/lib/viewer-response";
 
 export async function GET(
   request: Request,
@@ -17,7 +17,7 @@ export async function GET(
   if (!project) {
     return viewerMessagePage({ title: "原型不存在", message: "链接无效或原型已被删除。", code: 404 });
   }
-  const allowedDepartmentIds = await getAllowedDepartmentIds(user);
+  const allowedDepartmentIds = await getProjectAccessDepartmentIds(user);
   const decision = decideProjectAccess({
     actor: user,
     project,
@@ -33,5 +33,7 @@ export async function GET(
   }
   return prototypeHtmlResponse(await getProjectHtml(project), {
     basePath: withBasePath(`/project/${encodeURIComponent(code)}/`),
+    annotationVersion: viewerAnnotationVersion(request, project.currentVersion),
+    annotationScope: viewerAnnotationScope(project.id, user.id),
   });
 }

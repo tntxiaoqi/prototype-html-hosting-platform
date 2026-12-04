@@ -2,7 +2,7 @@ import type { PoolClient } from "pg";
 import { canManageDepartment } from "@/lib/access-policy";
 import { query } from "@/lib/db";
 import { demoStore } from "@/lib/demo-store";
-import { getAllowedDepartmentIds } from "@/lib/department-scope";
+import { getAllowedDepartmentIds, getProjectAccessDepartmentIds } from "@/lib/department-scope";
 import { isDemoMode } from "@/lib/env";
 import type { PrototypeProject, UserProfile } from "@/lib/types";
 
@@ -17,12 +17,13 @@ export async function canManageProject(
 }
 
 export async function canViewProject(
-  user: Pick<UserProfile, "id" | "role" | "departmentId">,
+  user: Pick<UserProfile, "id" | "role" | "departmentId" | "departmentIds">,
   project: Pick<PrototypeProject, "id" | "ownerId" | "departmentId">,
   client?: PoolClient,
 ) {
   if (user.id === project.ownerId) return true;
-  const allowed = await getAllowedDepartmentIds(user, client);
+  if (user.departmentId === project.departmentId) return true;
+  const allowed = await getProjectAccessDepartmentIds(user, client);
   if (allowed.has(project.departmentId)) return true;
   if (isDemoMode) {
     const storedProject = demoStore.projects.find((item) => item.id === project.id);

@@ -13,6 +13,8 @@ export interface UserProfile {
   name: string;
   departmentId: string;
   departmentName: string;
+  departmentIds?: string[];
+  departmentNames?: string[];
   role: UserRole;
   status: "active" | "disabled";
   mustChangePassword: boolean;
@@ -38,6 +40,8 @@ export interface BusinessCategory {
 }
 
 export interface PrototypeProject {
+  deletedAt?: string | null;
+  deletedByName?: string | null;
   id: string;
   publicCode: string;
   shareCode: string;
@@ -70,6 +74,11 @@ export interface PrototypeProject {
   createdAt: string;
   updatedAt: string;
 }
+
+export type TrashedProject = Pick<PrototypeProject, "id" | "name" | "ownerName" | "departmentName"> & {
+  deletedAt: string;
+  deletedByName: string | null;
+};
 
 export interface InvitationCode {
   id: string;

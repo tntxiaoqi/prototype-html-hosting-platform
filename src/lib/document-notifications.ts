@@ -62,7 +62,8 @@ export async function enqueueDocumentNotification(client: PoolClient, event: Doc
          left join project_document_follows df on df.document_id = $2 and df.user_id = u.id
         where (not $3 or b.bound_at is not null) and (
           u.id = p.owner_id or u.role = 'super_admin'
-          or (u.role = 'user' and u.department_id in (select department_id from associated))
+          or u.department_id in (select department_id from associated)
+          or exists (select 1 from user_departments ud join associated d using (department_id) where ud.user_id = u.id)
           or (u.role = 'admin' and (
             exists (select 1 from admin_department_scopes s join ancestors a on a.id = s.department_id where s.admin_id = u.id)
             or (u.department_id in (select id from ancestors)
@@ -86,7 +87,8 @@ async function claimJob() {
   const result = await query<Job>(
     `with next_job as (
        select event_id, user_id from document_dingtalk_notifications
-        where (status = 'queued' and available_at <= now()) or (status = 'running' and lease_until <= now())
+        where ((status = 'queued' and available_at <= now()) or (status = 'running' and lease_until <= now()))
+          and exists (select 1 from projects p where p.id = document_dingtalk_notifications.project_id and p.deleted_at is null)
         order by available_at, event_id, user_id limit 1 for update skip locked
      )
      update document_dingtalk_notifications n
@@ -108,7 +110,7 @@ async function findRecipient(client: PoolClient, job: Job) {
   );
   if (!user) return undefined;
   const { rows: [project] } = await client.query<{ id: string; owner_id: string; department_id: string }>(
-    "select id, owner_id, department_id from projects where id = $1 for share",
+    "select id, owner_id, department_id from projects where id = $1 and deleted_at is null for share",
     [job.project_id],
   );
   if (!project || !await canViewProject(

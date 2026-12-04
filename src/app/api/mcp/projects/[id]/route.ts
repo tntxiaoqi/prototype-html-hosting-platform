@@ -31,7 +31,7 @@ export async function GET(request: Request, context: Context) {
     `select p.current_version, p.name, coalesce(a.status, 'initial') as status
        from projects p left join project_version_analyses a
          on a.project_id = p.id and a.version = p.current_version
-      where p.id = $1 and p.department_id = $2 and p.owner_id = $3`,
+      where p.id = $1 and p.department_id = $2 and p.owner_id = $3 and p.deleted_at is null`,
     [access.project.id, access.project.departmentId, access.project.ownerId],
   );
   if (!current) return notFound();

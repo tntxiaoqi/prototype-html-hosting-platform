@@ -43,13 +43,18 @@ test("在线创建空白 Markdown、插入图片并创建外部链接", async ({
 
   const url = "https://example.com/external-document";
   await context.route(url, (route) => route.fulfill({ body: "external document" }));
+  const creationButtons = page.getByRole("button", { name: /^(新建 Markdown|新建链接文档|上传)$/ });
+  await expect(creationButtons).toHaveText(["新建 Markdown", "新建链接文档", "上传"]);
   await page.getByRole("button", { name: "新建链接文档" }).click();
+  await expect(page.getByLabel("文档描述")).toHaveAttribute("rows", "6");
   await page.getByLabel("文档标题").fill("外部方案");
+  await page.getByLabel("文档描述").fill("供评审使用的外部方案");
   await page.getByLabel("文档链接").fill(url);
   await page.getByRole("button", { name: "创建文档" }).click();
   const link = page.getByRole("link", { name: url });
   await expect(link).toHaveAttribute("target", "_blank");
   await expect(page.getByRole("heading", { name: "外部方案" })).toBeVisible();
+  await expect(page.getByText("供评审使用的外部方案")).toBeVisible();
   const originalUrl = page.url();
   const [popup] = await Promise.all([page.waitForEvent("popup"), link.click()]);
   await expect(popup).toHaveURL(url);
@@ -139,6 +144,7 @@ test("a same-name Markdown upload waits for an explicit version save and keeps a
   const document = {
     id: "44c490a7-114d-4d59-b2e9-2a8896af12cd",
     name: "规格.md",
+    format: "markdown",
     kind: "product",
     tags: ["入门"],
     version: 2,
@@ -174,7 +180,7 @@ test("a same-name Markdown upload waits for an explicit version save and keeps a
   await expect(page.getByRole("heading", { name: "现有规格" })).toBeVisible();
   await expect(page.getByText("入门", { exact: true })).toHaveCount(0);
   const markdown = '# 新规格\n\n<iframe src="about:blank" title="嵌入页"></iframe>\n\n[链接](javascript:alert%281%29)';
-  await page.getByLabel("上传 Markdown 文件").setInputFiles({ name: document.name, mimeType: "text/markdown", buffer: Buffer.from(markdown) });
+  await page.getByLabel("上传文档文件").setInputFiles({ name: document.name, mimeType: "text/markdown", buffer: Buffer.from(markdown) });
   await expect(page.getByRole("heading", { name: "新规格" })).toBeVisible();
   await expect(page.getByText("文档标签", { exact: true })).toHaveCount(0);
   await expect(page.locator("iframe[title='嵌入页']")).toHaveCount(0);
@@ -197,4 +203,160 @@ test("a same-name Markdown upload waits for an explicit version save and keeps a
   await page.getByRole("button", { name: "替换并保存" }).click();
   await expect(page.getByText("已保存 V4。", { exact: true })).toBeVisible();
   expect(saveAttempts).toBe(2);
+});
+
+test("上传 HTML 和图片并按原格式预览", async ({ page }) => {
+  await page.request.post("/api/test/reset");
+  expect((await page.request.post("/api/auth/login", {
+    data: { account: "admin", password: "Prototype@123" },
+  })).ok()).toBeTruthy();
+  await page.goto("/projects/project-1/documents");
+  await expect(page.getByRole("button", { name: "上传", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "支持的上传格式" }).press("Enter");
+  await expect(page.getByText(/\.htm.*1 MiB/)).toBeVisible();
+  const file = page.getByLabel("上传文档文件");
+  await file.setInputFiles({
+    name: "排版.html", mimeType: "text/html",
+    buffer: Buffer.from('<h1 style="color: red">HTML 文档</h1><script>document.querySelector("h1").textContent="改写"</script>'),
+  });
+  const preview = page.frameLocator('iframe[title="HTML 文档预览"]');
+  await expect(preview.getByRole("heading", { name: "HTML 文档" })).toHaveCSS("color", "rgb(255, 0, 0)");
+  await page.getByRole("button", { name: "上传文档", exact: true }).click();
+  await expect(page.getByText("已保存 V1。")).toBeVisible();
+  await expect(preview.getByRole("heading", { name: "HTML 文档" })).toBeVisible();
+  await file.setInputFiles({ name: "截图.png", mimeType: "image/png", buffer: Buffer.from("invalid") });
+  await expect(page.getByRole("alert").filter({ hasText: "PNG" })).toBeVisible();
+  await page.getByLabel("添加文档图片").setInputFiles({
+    name: "截图.png", mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVo0AAAAASUVORK5CYII=", "base64"),
+  });
+  await page.getByRole("button", { name: "移除第 1 张图片" }).click();
+  await expect(page.getByRole("img", { name: "截图.png" })).toHaveJSProperty("naturalWidth", 1);
+  await page.getByRole("button", { name: "上传文档", exact: true }).click();
+  await expect(page.getByText("已保存 V1。")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("img", { name: "截图.png" })).toHaveJSProperty("naturalWidth", 1);
+  await file.setInputFiles({
+    name: "oversize.html", mimeType: "text/html", buffer: Buffer.alloc(1024 * 1024 + 1, " "),
+  });
+  await expect(page.getByRole("alert").filter({ hasText: "1 MiB" })).toBeVisible();
+});
+
+test("多图上传保留失败草稿并按编辑后的顺序保存和分享", async ({ page, browser }) => {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVo0AAAAASUVORK5CYII=", "base64");
+  await page.request.post("/api/test/reset");
+  expect((await page.request.post("/api/auth/login", {
+    data: { account: "admin", password: "Prototype@123" },
+  })).ok()).toBeTruthy();
+  await page.goto("/projects/project-1/documents");
+  const upload = page.getByLabel("上传文档文件");
+  await expect(upload).toHaveAttribute("multiple", "");
+  await page.setViewportSize({ width: 390, height: 760 });
+  let uploads = 0;
+  await page.route("**/documents/images", async (route) => {
+    if (++uploads === 2) await route.fulfill({ status: 503, json: { message: "图片上传失败，请重试。" } });
+    else await route.continue();
+  });
+  await upload.setInputFiles(["一.png", "二.png"].map((name) => ({ name, mimeType: "image/png", buffer: png })));
+  await page.getByLabel("文档名称").fill("两张设计图");
+  await page.getByLabel("文档描述").fill("走查截图");
+  await expect(page.getByRole("button", { name: "上传文档", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "重试上传 二.png" }).click();
+  await page.getByRole("button", { name: "前移第 2 张图片" }).click();
+  await page.getByRole("button", { name: "上传文档", exact: true }).click();
+  const images = page.getByRole("img", { name: /^两张设计图/ });
+  await expect(images).toHaveCount(2);
+  const savedOrder = (await images.evaluateAll((items) => items.map((node) => node.getAttribute("src")!.split("/").at(-1))));
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.getByRole("button", { name: "前移第 2 张图片" }).click();
+  await page.getByLabel("文档描述").fill("更新后的描述");
+  await page.getByRole("button", { name: "保存为新版本" }).click();
+  await expect(page.getByText("已保存 V2。")).toBeVisible();
+  expect(await images.evaluateAll((items) => items.map((node) => node.getAttribute("src")!.split("/").at(-1)))).toEqual(savedOrder.toReversed());
+  await page.getByRole("button", { name: "版本历史" }).click();
+  await page.getByRole("button", { name: "查看 V1" }).click();
+  await expect(page.getByText("走查截图")).toBeVisible();
+  await page.getByRole("button", { name: "返回当前版本" }).click();
+  await page.getByRole("button", { name: "分享", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "分享设置" });
+  await dialog.getByRole("switch", { name: "开启分享" }).click();
+  await dialog.getByRole("button", { name: "保存分享设置" }).click();
+  const shareUrl = await dialog.getByRole("link", { name: "打开分享链接" }).getAttribute("href");
+  const guest = await browser.newPage();
+  try {
+    await guest.goto(shareUrl!);
+    await expect(guest.getByText("更新后的描述")).toBeVisible();
+    await expect(guest.getByRole("img", { name: /^两张设计图/ })).toHaveCount(2);
+  } finally {
+    await guest.close();
+  }
+});
+
+test("文档分享只读，密码、当前版本和关闭状态同时约束图片", async ({ page, browser }) => {
+  const basePath = process.env.E2E_BASE_PATH ?? "";
+  await page.request.post(basePath + "/api/test/reset");
+  expect((await page.request.post(basePath + "/api/auth/login", {
+    data: { account: "admin", password: "Prototype@123" },
+  })).ok()).toBeTruthy();
+  const endpoint = basePath + "/api/projects/project-1/documents";
+  const imageResponse = await page.request.post(endpoint + "/images", { multipart: { file: {
+    name: "shared.png", mimeType: "image/png",
+    buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aVo0AAAAASUVORK5CYII=", "base64"),
+  } } });
+  const { url: imagePath } = await imageResponse.json();
+  const markdown = "![共享截图](" + imagePath + ")";
+  const { id } = await (await page.request.post(endpoint, { data: { name: "外部评审.md", markdown } })).json();
+  await page.goto(basePath + "/projects/project-1/documents?document=" + id);
+  await page.getByRole("button", { name: "分享", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "分享设置" });
+  await dialog.getByRole("switch", { name: "开启分享" }).click();
+  await dialog.getByLabel("访问密码").fill("review-123");
+  await dialog.getByRole("button", { name: "保存分享设置" }).click();
+  const shareUrl = await dialog.getByRole("link", { name: "打开分享链接" }).getAttribute("href");
+  expect(new URL(shareUrl!).pathname).toMatch(new RegExp("^" + basePath + "/share/documents/"));
+
+  const guest = await browser.newPage();
+  try {
+    await guest.goto(shareUrl!);
+    await expect(guest.getByRole("heading", { name: "访问受保护的文档" })).toBeVisible();
+    const assetUrl = new URL("images/" + imagePath.split("/").at(-1), shareUrl!).href;
+    expect((await guest.request.get(assetUrl)).status()).toBe(404);
+    await guest.getByLabel("访问密码").fill("wrong");
+    await guest.getByRole("button", { name: "查看文档" }).click();
+    await expect(guest.getByRole("alert")).toContainText("访问密码错误");
+    await guest.getByLabel("访问密码").fill("review-123");
+    await guest.getByRole("button", { name: "查看文档" }).click();
+    await expect(guest.getByRole("img", { name: "共享截图" })).toHaveJSProperty("naturalWidth", 1);
+    await expect(guest.getByRole("button", { name: "编辑" })).toHaveCount(0);
+    expect((await guest.request.patch(endpoint + "/" + id, { data: { markdown: "guest edit", expectedVersion: 1 } })).status()).toBe(401);
+    expect((await page.request.patch(endpoint + "/" + id, {
+      data: { markdown: "## 最新版本", expectedVersion: 1 },
+    })).ok()).toBeTruthy();
+    await guest.reload();
+    await expect(guest.getByRole("heading", { name: "最新版本" })).toBeVisible();
+    expect((await guest.request.get(assetUrl)).status()).toBe(404);
+    expect((await page.request.patch(endpoint + "/" + id + "/share", {
+      data: { enabled: true, password: "changed-123" },
+    })).ok()).toBeTruthy();
+    await guest.reload();
+    await expect(guest.getByRole("heading", { name: "访问受保护的文档" })).toBeVisible();
+    await dialog.getByRole("switch", { name: "开启分享" }).click();
+    await dialog.getByRole("button", { name: "保存分享设置" }).click();
+    await expect(dialog.getByText("分享已关闭")).toBeVisible();
+    await guest.reload();
+    await expect(guest.getByRole("heading", { name: "分享已关闭" })).toBeVisible();
+    expect((await page.request.patch(endpoint + "/" + id + "/share", {
+      data: { enabled: true, expiresAt: new Date(Date.now() + 5000).toISOString() },
+    })).ok()).toBeTruthy();
+    await guest.reload();
+    await expect(guest.getByRole("heading", { name: "最新版本" })).toBeVisible();
+    await expect.poll(async () => {
+      await guest.reload();
+      return guest.getByRole("heading", { name: "分享已过期" }).count();
+    }, { timeout: 10_000 }).toBe(1);
+    expect((await page.request.delete(endpoint + "/" + id)).ok()).toBeTruthy();
+    expect((await guest.reload())?.status()).toBe(404);
+  } finally {
+    await guest.close();
+  }
 });

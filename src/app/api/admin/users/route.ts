@@ -2,6 +2,7 @@ import { hash } from "bcryptjs";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
+import { listDepartments } from "@/lib/data";
 import { withTransaction } from "@/lib/db";
 import { getAllowedDepartmentIds } from "@/lib/department-scope";
 import { demoStore } from "@/lib/demo-store";
@@ -14,11 +15,13 @@ import {
 } from "@/lib/temp-password";
 import type { UserProfile } from "@/lib/types";
 import { DEFAULT_USER_STORAGE_QUOTA_BYTES } from "@/lib/storage-quota";
+import { departmentIdSchema, departmentIdsSchema, resolveUserDepartments, saveUserDepartments } from "@/lib/user-department-settings";
 
 const schema = z.object({
   account: z.string().trim().regex(/^[a-zA-Z][a-zA-Z0-9_.-]{2,39}$/),
   name: z.string().trim().min(1).max(40),
-  departmentId: z.string().min(1),
+  departmentId: departmentIdSchema,
+  departmentIds: departmentIdsSchema.optional(),
   role: z.enum(["user", "admin", "super_admin"]),
   status: z.enum(["active", "disabled"]),
   storageQuotaBytes: z.number().int().min(5 * 1024 * 1024).max(1024 * 1024 * 1024 * 1024)
@@ -42,112 +45,69 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "普通管理员只能创建普通用户" }, { status: 403 });
   }
 
-  const allowedDepartments = await getAllowedDepartmentIds(actor);
-  if (!allowedDepartments.has(parsed.data.departmentId)) {
-    return NextResponse.json({ message: "目标部门超出管理范围" }, { status: 403 });
-  }
+  const [allowedDepartments, departments] = await Promise.all([getAllowedDepartmentIds(actor), listDepartments()]);
+  const membership = resolveUserDepartments(parsed.data, departments, allowedDepartments);
+  if (membership.error) return NextResponse.json({ message: membership.error }, { status: membership.status });
 
   const account = parsed.data.account.toLowerCase();
-  const department = isDemoMode
-    ? demoStore.departments.find((item) => item.id === parsed.data.departmentId)
-    : null;
-  if (isDemoMode && !department) {
-    return NextResponse.json({ message: "部门不存在" }, { status: 400 });
-  }
-
   const tempPassword = createTemporaryPassword();
   const expiresAt = temporaryPasswordExpiry();
   const id = crypto.randomUUID();
-  const createdAt = new Date().toISOString();
+  const user: UserProfile = {
+    id,
+    account,
+    name: parsed.data.name,
+    ...membership,
+    role: parsed.data.role,
+    status: parsed.data.status,
+    mustChangePassword: true,
+    tempPasswordExpiresAt: expiresAt,
+    storageQuotaBytes: parsed.data.storageQuotaBytes,
+    storageUsedBytes: 0,
+    createdAt: new Date().toISOString(),
+  };
 
   try {
-    let user: UserProfile;
     if (isDemoMode) {
       if (demoStore.users.some((item) => item.account.toLowerCase() === account)) {
         return NextResponse.json({ message: "账号已存在" }, { status: 409 });
       }
-      user = {
-        id,
-        account,
-        name: parsed.data.name,
-        departmentId: parsed.data.departmentId,
-        departmentName: department!.name,
-        role: parsed.data.role,
-        status: parsed.data.status,
-        mustChangePassword: true,
-        tempPasswordExpiresAt: expiresAt,
-        storageQuotaBytes: parsed.data.storageQuotaBytes,
-        storageUsedBytes: 0,
-        createdAt,
-      };
       demoStore.users.unshift(user);
       demoStore.passwords.set(account, tempPassword);
     } else {
-      user = await withTransaction(async (client) => {
-        const result = await client.query<{
-          id: string;
-          account: string;
-          name: string;
-          department_id: string;
-          department_name: string;
-          role: UserProfile["role"];
-          status: UserProfile["status"];
-          must_change_password: boolean;
-          temp_password_expires_at: string;
-          storage_quota_bytes: string;
-          created_at: string;
-        }>(
+      await withTransaction(async (client) => {
+        await client.query(
           `insert into users (
              id, account, password_hash, name, department_id, role, status,
-             must_change_password, temp_password_expires_at, storage_quota_bytes
+             must_change_password, temp_password_expires_at, storage_quota_bytes, created_at
            )
-           select $1, $2, $3, $4, d.id, $6, $7, true, $8, $9
-             from departments d
-            where d.id = $5
-           returning id, account::text, name, department_id,
-             (select name from departments where id = department_id) as department_name,
-             role, status, must_change_password, temp_password_expires_at,
-             storage_quota_bytes::text, created_at`,
+           values ($1, $2, $3, $4, $5, $6, $7, true, $8, $9, $10)`,
           [
             id,
             account,
             await hash(tempPassword, 10),
             parsed.data.name,
-            parsed.data.departmentId,
+            membership.departmentId,
             parsed.data.role,
             parsed.data.status,
             expiresAt,
             parsed.data.storageQuotaBytes,
+            user.createdAt,
           ],
         );
-        const row = result.rows[0];
-        if (!row) throw new Error("DEPARTMENT_NOT_FOUND");
+        await saveUserDepartments(client, id, membership.departmentIds);
         if (parsed.data.role === "admin") {
           await client.query(
             "insert into admin_department_scopes (admin_id, department_id) values ($1, $2)",
-            [id, parsed.data.departmentId],
+            [id, membership.departmentId],
           );
         }
-        return {
-          id: String(row.id),
-          account: String(row.account),
-          name: String(row.name),
-          departmentId: String(row.department_id),
-          departmentName: String(row.department_name),
-          role: row.role,
-          status: row.status,
-          mustChangePassword: Boolean(row.must_change_password),
-          tempPasswordExpiresAt: String(row.temp_password_expires_at),
-          storageQuotaBytes: Number(row.storage_quota_bytes),
-          storageUsedBytes: 0,
-          createdAt: String(row.created_at),
-        };
       });
     }
     return NextResponse.json({ user, tempPassword, expiresAt }, { status: 201 });
   } catch (error) {
     const duplicate = typeof error === "object" && error && "code" in error && error.code === "23505";
-    const missingDepartment = error instanceof Error && error.message === "DEPARTMENT_NOT_FOUND";
+    const missingDepartment = typeof error === "object" && error && "code" in error && error.code === "23503";
     return NextResponse.json(
       { message: duplicate ? "账号已存在" : missingDepartment ? "部门不存在" : "人员创建失败" },
       { status: duplicate ? 409 : 400 },

@@ -42,7 +42,7 @@ export async function withDocumentRequest(request: Request, work: (actor: UserPr
 export async function readDocumentRequest(request: Request): Promise<Omit<DocumentSaveInput, "projectId" | "documentId" | "operationId">> {
   const reader = request.body?.getReader();
   const invalid = new DocumentError("请求正文必须为 UTF-8 JSON 对象", 400, "INVALID_DOCUMENT");
-  const tooLarge = new DocumentError("Markdown 文档不能超过 1 MiB", 413, "DOCUMENT_TOO_LARGE");
+  const tooLarge = new DocumentError("文本文档不能超过 1 MiB", 413, "DOCUMENT_TOO_LARGE");
   if (!reader) throw invalid;
   if (Number(request.headers.get("content-length")) > maxJsonBytes) {
     void reader.cancel().catch(() => undefined);
@@ -65,8 +65,8 @@ export async function readDocumentRequest(request: Request): Promise<Omit<Docume
     parts.push(decoder.decode());
     const input = JSON.parse(parts.join(""));
     if (!input || typeof input !== "object" || Array.isArray(input)) throw invalid;
-    const { name, kind, tags, markdown, expectedVersion, format, externalUrl } = input;
-    return { name, kind, tags, markdown, expectedVersion, format, externalUrl };
+    const { name, kind, tags, markdown, expectedVersion, format, externalUrl, description, html, imageId, imageIds } = input;
+    return { name, kind, tags, markdown, expectedVersion, format, externalUrl, description, html, imageId, imageIds };
   } catch (error) {
     if (error instanceof DocumentError) throw error;
     void reader.cancel().catch(() => undefined);

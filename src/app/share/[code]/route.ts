@@ -11,7 +11,7 @@ import { env, isDemoMode } from "@/lib/env";
 import { getProjectHtml, recordProjectVisit } from "@/lib/project-content";
 import { getClientIp, rejectInvalidViewerOrigin } from "@/lib/security";
 import { createShareGrant, shareCookieName, verifyShareGrant } from "@/lib/share-session";
-import { attachVisitorCookie, prototypeHtmlResponse, viewerMessagePage } from "@/lib/viewer-response";
+import { attachVisitorCookie, prototypeHtmlResponse, viewerAnnotationScope, viewerAnnotationVersion, viewerMessagePage } from "@/lib/viewer-response";
 import { resolveVisitorId, VISITOR_COOKIE } from "@/lib/visitor-session";
 
 function closedReason(reason: string) {
@@ -55,6 +55,8 @@ export async function GET(
   return prototypeHtmlResponse(await getProjectHtml(project), {
     basePath: withBasePath(`/share/${encodeURIComponent(code)}/`),
     visitorId,
+    annotationVersion: viewerAnnotationVersion(request, project.currentVersion),
+    annotationScope: viewerAnnotationScope(project.id, user?.id ?? `visitor:${visitorId}`),
   });
 }
 
@@ -88,7 +90,10 @@ export async function POST(
   if (originError) return originError;
   const { code } = await context.params;
   const project = await getProjectByCode(code, "share");
-  if (!project || !project.shareEnabled) {
+  if (!project) {
+    return viewerMessagePage({ title: "分享不存在", message: "链接无效或原型已被删除。", code: 404 });
+  }
+  if (!project.shareEnabled) {
     return viewerMessagePage({ title: "分享已关闭", message: "请联系原型负责人。", code: 403 });
   }
   if (project.shareExpiresAt && new Date(project.shareExpiresAt).getTime() <= Date.now()) {
@@ -109,7 +114,7 @@ export async function POST(
     valid = demoStore.sharePasswords.get(project.id) === password;
   } else {
     const result = await query<{ share_password_hash: string | null }>(
-      "select share_password_hash from projects where id = $1",
+      "select share_password_hash from projects where id = $1 and deleted_at is null",
       [project.id],
     );
     const passwordHash = result.rows[0]?.share_password_hash;

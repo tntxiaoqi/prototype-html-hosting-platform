@@ -1,18 +1,20 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
-import { listUsers } from "@/lib/data";
+import { listDepartments, listUsers } from "@/lib/data";
 import { query, withTransaction } from "@/lib/db";
 import { getAllowedDepartmentIds } from "@/lib/department-scope";
-import { demoStore, removeDemoProject } from "@/lib/demo-store";
+import { canManageOrganizationUser } from "@/lib/department-memberships";
+import { demoStore } from "@/lib/demo-store";
 import { isDemoMode } from "@/lib/env";
-import { removeProjectFiles } from "@/lib/file-storage";
 import { rejectInvalidOrigin } from "@/lib/security";
 import { readRequestJson } from "@/lib/request-json";
+import { departmentIdSchema, departmentIdsSchema, getLockedOrganizationUser, resolveUserDepartments, saveUserDepartments } from "@/lib/user-department-settings";
 
 const schema = z.object({
   name: z.string().trim().min(1).max(40).optional(),
-  departmentId: z.string().min(1).optional(),
+  departmentId: departmentIdSchema.optional(),
+  departmentIds: departmentIdsSchema.optional(),
   role: z.enum(["user", "admin", "super_admin"]).optional(),
   status: z.enum(["active", "disabled"]).optional(),
   storageQuotaBytes: z.number().int().min(5 * 1024 * 1024).max(1024 * 1024 * 1024 * 1024).optional(),
@@ -27,7 +29,7 @@ async function contextFor(request: Request, id: string) {
   }
   const target = (await listUsers()).find((item) => item.id === id);
   const allowed = await getAllowedDepartmentIds(actor);
-  if (!target || (actor.role !== "super_admin" && (!allowed.has(target.departmentId) || target.role !== "user"))) {
+  if (!target || !canManageOrganizationUser(actor.role, target, allowed)) {
     return { error: NextResponse.json({ message: "人员不存在或超出管理范围" }, { status: 404 }) };
   }
   return { actor, target, allowed };
@@ -60,13 +62,6 @@ export async function PATCH(request: Request, routeContext: { params: Promise<{ 
   if (info.actor!.role !== "super_admin" && parsed.data.role !== undefined) {
     return NextResponse.json({ message: "普通管理员不能修改用户角色" }, { status: 403 });
   }
-  if (
-    info.actor!.role !== "super_admin"
-    && parsed.data.departmentId
-    && !info.allowed!.has(parsed.data.departmentId)
-  ) {
-    return NextResponse.json({ message: "目标部门超出管理范围" }, { status: 403 });
-  }
   if (id === info.actor!.id && parsed.data.status === "disabled") {
     return NextResponse.json({ message: "不能停用当前登录账号" }, { status: 400 });
   }
@@ -74,23 +69,28 @@ export async function PATCH(request: Request, routeContext: { params: Promise<{ 
     return NextResponse.json({ message: "系统至少需要保留一名超级管理员" }, { status: 400 });
   }
 
-  const targetDepartmentId = parsed.data.departmentId ?? info.target!.departmentId;
+  const editingDepartments = parsed.data.departmentId !== undefined || parsed.data.departmentIds !== undefined;
   if (isDemoMode) {
-    const target = demoStore.users.find((item) => item.id === id)!;
-    if (parsed.data.name) target.name = parsed.data.name;
-    if (parsed.data.departmentId) {
-      const department = demoStore.departments.find((item) => item.id === parsed.data.departmentId);
-      if (!department) return NextResponse.json({ message: "部门不存在" }, { status: 400 });
-      target.departmentId = department.id;
-      target.departmentName = department.name;
-      demoStore.projects.forEach((project) => {
-        if (project.ownerId === target.id) {
-          project.departmentId = department.id;
-          project.departmentName = department.name;
-          project.collaborationDepartmentIds = project.collaborationDepartmentIds?.filter((id) => id !== department.id);
-        }
-      });
+    const target = demoStore.users.find((item) => item.id === id);
+    if (!target || !canManageOrganizationUser(info.actor!.role, target, info.allowed!)) {
+      return NextResponse.json({ message: "人员不存在或超出管理范围" }, { status: 404 });
     }
+    if (editingDepartments) {
+      const membership = resolveUserDepartments(parsed.data, demoStore.departments, info.allowed!, target);
+      if (membership.error) return NextResponse.json({ message: membership.error }, { status: membership.status });
+      const moved = membership.departmentId !== target.departmentId;
+      Object.assign(target, membership);
+      if (moved) {
+        demoStore.projects.forEach((project) => {
+          if (project.ownerId === target.id) {
+            project.departmentId = membership.departmentId;
+            project.departmentName = membership.departmentName;
+            project.collaborationDepartmentIds = project.collaborationDepartmentIds?.filter((id) => id !== membership.departmentId);
+          }
+        });
+      }
+    }
+    if (parsed.data.name) target.name = parsed.data.name;
     if (parsed.data.role) target.role = parsed.data.role;
     if (parsed.data.status) target.status = parsed.data.status;
     if (parsed.data.storageQuotaBytes !== undefined) {
@@ -99,18 +99,26 @@ export async function PATCH(request: Request, routeContext: { params: Promise<{ 
     return NextResponse.json({ ok: true });
   }
 
-  if (parsed.data.departmentId && !(await query("select 1 from departments where id = $1", [parsed.data.departmentId])).rows[0]) {
-    return NextResponse.json({ message: "部门不存在" }, { status: 400 });
-  }
-  await withTransaction(async (client) => {
+  return withTransaction(async (client) => {
+    const target = await getLockedOrganizationUser(client, id);
+    if (!target || !canManageOrganizationUser(info.actor!.role, target, info.allowed!)) {
+      return NextResponse.json({ message: "人员不存在或超出管理范围" }, { status: 404 });
+    }
+    const membership = editingDepartments
+      ? resolveUserDepartments(parsed.data, await listDepartments(client), info.allowed!, target)
+      : null;
+    if (membership?.error) return NextResponse.json({ message: membership.error }, { status: membership.status });
+    const targetDepartmentId = membership?.departmentId ?? target.departmentId;
+    const moved = targetDepartmentId !== target.departmentId;
+    const targetRole = parsed.data.role ?? target.role;
     const values: unknown[] = [];
     const assignments = ["updated_at = now()"];
     if (parsed.data.name) {
       values.push(parsed.data.name);
       assignments.push(`name = $${values.length}`);
     }
-    if (parsed.data.departmentId) {
-      values.push(parsed.data.departmentId);
+    if (moved) {
+      values.push(targetDepartmentId);
       assignments.push(`department_id = $${values.length}`);
     }
     if (parsed.data.role) {
@@ -127,10 +135,11 @@ export async function PATCH(request: Request, routeContext: { params: Promise<{ 
     }
     values.push(id);
     await client.query(`update users set ${assignments.join(", ")} where id = $${values.length}`, values);
-    if (parsed.data.departmentId) {
+    if (membership) await saveUserDepartments(client, id, membership.departmentIds);
+    if (moved) {
       await client.query(
         "update projects set department_id = $1 where owner_id = $2",
-        [parsed.data.departmentId, id],
+        [targetDepartmentId, id],
       );
       await client.query(
         `delete from project_collaboration_departments c using projects p
@@ -138,23 +147,17 @@ export async function PATCH(request: Request, routeContext: { params: Promise<{ 
         [id],
       );
     }
-    if (parsed.data.role === "admin") {
+    if (targetRole !== target.role || (moved && targetRole === "admin")) {
       await client.query("delete from admin_department_scopes where admin_id = $1", [id]);
-      await client.query(
-        "insert into admin_department_scopes (admin_id, department_id) values ($1, $2)",
-        [id, targetDepartmentId],
-      );
-    } else if (parsed.data.role) {
-      await client.query("delete from admin_department_scopes where admin_id = $1", [id]);
-    } else if (parsed.data.departmentId && info.target!.role === "admin") {
-      await client.query("delete from admin_department_scopes where admin_id = $1", [id]);
-      await client.query(
-        "insert into admin_department_scopes (admin_id, department_id) values ($1, $2)",
-        [id, targetDepartmentId],
-      );
+      if (targetRole === "admin") {
+        await client.query(
+          "insert into admin_department_scopes (admin_id, department_id) values ($1, $2)",
+          [id, targetDepartmentId],
+        );
+      }
     }
+    return NextResponse.json({ ok: true });
   });
-  return NextResponse.json({ ok: true });
 }
 
 export async function DELETE(request: Request, routeContext: { params: Promise<{ id: string }> }) {
@@ -168,26 +171,24 @@ export async function DELETE(request: Request, routeContext: { params: Promise<{
     return NextResponse.json({ message: "系统至少需要保留一名超级管理员" }, { status: 400 });
   }
   if (isDemoMode) {
-    demoStore.projects.filter((item) => item.ownerId === id).forEach(removeDemoProject);
+    if (demoStore.projects.some((item) => item.ownerId === id)) {
+      return NextResponse.json({ message: "该账号名下仍有原型（含回收站），可改为停用账号。" }, { status: 409 });
+    }
     const index = demoStore.users.findIndex((item) => item.id === id);
     if (index >= 0) demoStore.users.splice(index, 1);
     return NextResponse.json({ ok: true });
   }
 
-  const projects = await withTransaction(async (client) => {
-    await client.query("select id from users where id = $1 for update", [id]);
-    const result = await client.query<{ html_path: string; preview_path: string | null }>(
-      "select html_path, preview_path from projects where owner_id = $1 order by id for update",
-      [id],
-    );
-    const history = await client.query<{ html_path: string; preview_path: string | null }>(
-      `select a.html_path, a.preview_path
-         from project_version_archives a join projects p on p.id = a.project_id where p.owner_id = $1`,
-      [id],
-    );
+  return withTransaction(async (client) => {
+    const target = await getLockedOrganizationUser(client, id);
+    if (!target || !canManageOrganizationUser(info.actor!.role, target, info.allowed!)) {
+      return NextResponse.json({ message: "人员不存在或超出管理范围" }, { status: 404 });
+    }
+    const projects = await client.query("select 1 from projects where owner_id = $1 limit 1", [id]);
+    if (projects.rowCount) {
+      return NextResponse.json({ message: "该账号名下仍有原型（含回收站），可改为停用账号。" }, { status: 409 });
+    }
     await client.query("delete from users where id = $1", [id]);
-    return [...result.rows, ...history.rows];
+    return NextResponse.json({ ok: true });
   });
-  await removeProjectFiles(projects);
-  return NextResponse.json({ ok: true });
 }

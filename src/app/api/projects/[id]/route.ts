@@ -4,12 +4,12 @@ import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { getProjectById } from "@/lib/data";
 import { query, withTransaction } from "@/lib/db";
-import { demoStore, removeDemoProject } from "@/lib/demo-store";
+import { demoStore } from "@/lib/demo-store";
 import { isDemoMode } from "@/lib/env";
-import { removeProjectFiles } from "@/lib/file-storage";
 import { collaborationDepartmentIdsSchema, InvalidCollaborationDepartments, resolveCollaborationDepartments, saveCollaborationDepartments } from "@/lib/project-collaboration";
 import { canManageProject } from "@/lib/project-permission";
 import { projectTagsSchema } from "@/lib/project-tags";
+import { setProjectTrashed } from "@/lib/project-trash";
 import { rejectInvalidOrigin } from "@/lib/security";
 import { readRequestJson } from "@/lib/request-json";
 import { encryptSharePassword } from "@/lib/share-password-crypto";
@@ -80,6 +80,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
 
   if (isDemoMode) {
     const storedProject = demoStore.projects.find((item) => item.id === project.id)!;
+    if (storedProject.deletedAt) return NextResponse.json({ message: "原型不存在或无权操作" }, { status: 404 });
     if (input.collaborationDepartmentIds) {
       try {
         storedProject.collaborationDepartmentIds = await resolveCollaborationDepartments(user, storedProject, input.collaborationDepartmentIds);
@@ -144,7 +145,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   values.push(project.id);
   const updated = await withTransaction(async (client) => {
     const { rows } = await client.query<{ owner_id: string; department_id: string }>(
-      "select owner_id, department_id from projects where id = $1 for update",
+      "select owner_id, department_id from projects where id = $1 and deleted_at is null for update",
       [project.id],
     );
     if (!rows[0]) return { status: 404, message: "原型不存在或无权操作" };
@@ -183,30 +184,8 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ message: "请先登录" }, { status: 401 });
   const { id } = await context.params;
-  const project = await getProjectById(id);
-  if (!project || !(await canManageProject(user, project))) {
+  if (!await setProjectTrashed(user, id, true)) {
     return NextResponse.json({ message: "原型不存在或无权操作" }, { status: 404 });
   }
-
-  if (isDemoMode) {
-    removeDemoProject(project);
-    return NextResponse.json({ ok: true });
-  }
-
-  const files = await withTransaction(async (client) => {
-    const current = await client.query<{ html_path: string; preview_path: string | null }>(
-      "select html_path, preview_path from projects where id = $1 and department_id = $2 for update",
-      [project.id, project.departmentId],
-    );
-    if (!current.rows[0]) return null;
-    const history = await client.query<{ html_path: string; preview_path: string | null }>(
-      "select html_path, preview_path from project_version_archives where project_id = $1",
-      [project.id],
-    );
-    await client.query("delete from projects where id = $1", [project.id]);
-    return [...current.rows, ...history.rows];
-  });
-  if (!files) return NextResponse.json({ message: "原型不存在或无权操作" }, { status: 404 });
-  await removeProjectFiles(files);
   return NextResponse.json({ ok: true });
 }

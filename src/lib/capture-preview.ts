@@ -14,29 +14,28 @@ import { assetContentType } from "@/lib/viewer-response";
 
 let captureQueue: Promise<void> = Promise.resolve();
 
-async function startPreviewServer(htmlPath: string) {
-  const entryFile = storedFileAbsolutePath(htmlPath);
-  const root = path.dirname(entryFile);
-  const entryName = path.basename(entryFile);
-  const isBundle = isPrototypeEntryName(entryName);
+type ScreenshotSource = {
+  entryPath: string;
+  readAsset: (relativePath: string) => Promise<Uint8Array | undefined>;
+  contentSecurityPolicy?: string;
+};
+
+async function startPreviewServer({ entryPath, readAsset, contentSecurityPolicy }: ScreenshotSource) {
   const server: Server = createServer(async (request, response) => {
     try {
       const pathname = decodeURIComponent(new URL(request.url ?? "/", "http://127.0.0.1").pathname);
-      const relativePath = pathname === "/" ? entryName : pathname.replace(/^\/+/, "");
-      if (!isBundle && relativePath !== entryName) {
+      const relativePath = pathname === "/" ? entryPath : pathname.replace(/^\/+/, "");
+      const allowRead = !contentSecurityPolicy || request.method === "GET" || request.method === "HEAD";
+      const content = allowRead ? await readAsset(relativePath) : undefined;
+      if (!content) {
         response.writeHead(404).end();
         return;
       }
-      const target = path.resolve(root, relativePath);
-      if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
-        response.writeHead(403).end();
-        return;
-      }
-      const content = await readFile(target);
       response.writeHead(200, {
         "cache-control": "no-store",
-        "content-type": assetContentType(target),
+        "content-type": assetContentType(relativePath),
         "x-content-type-options": "nosniff",
+        ...(contentSecurityPolicy ? { "content-security-policy": contentSecurityPolicy } : {}),
       });
       response.end(content);
     } catch {
@@ -54,7 +53,7 @@ async function startPreviewServer(htmlPath: string) {
   }
   return {
     server,
-    url: `http://127.0.0.1:${address.port}/${encodeURIComponent(entryName)}`,
+    url: `http://127.0.0.1:${address.port}/${entryPath.split("/").map(encodeURIComponent).join("/")}`,
   };
 }
 
@@ -91,6 +90,49 @@ function resolveChromiumExecutable() {
   return candidates.find((item) => existsSync(item));
 }
 
+export async function captureLocalPrototypeScreenshot(source: ScreenshotSource) {
+  const executablePath = resolveChromiumExecutable();
+  if (!executablePath) throw new Error("未找到 Chromium/Chrome 可执行文件");
+
+  let browser: Awaited<ReturnType<typeof puppeteer.launch>> | null = null;
+  const served = await startPreviewServer(source);
+  try {
+    const previewOrigin = new URL(served.url);
+    browser = await puppeteer.launch({
+      executablePath,
+      args: [
+        "--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage",
+        ...(source.contentSecurityPolicy
+          ? ["--proxy-server=127.0.0.1:9", `--proxy-bypass-list=<-loopback>;${previewOrigin.host}`,
+            "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"] : []),
+      ],
+      defaultViewport: { width: 1440, height: 900, deviceScaleFactor: 1 },
+      headless: true,
+    });
+    const page = await browser.newPage();
+    await page.setRequestInterception(true);
+    page.on("request", (request) => {
+      const url = request.url();
+      const matchesPreviewOrigin = url.startsWith("http:") && new URL(url).origin === previewOrigin.origin;
+      if (matchesPreviewOrigin || url.startsWith("data:") || url.startsWith("blob:") || url === "about:blank") {
+        void request.continue();
+      } else {
+        void request.abort();
+      }
+    });
+    const response = await page.goto(served.url, {
+      waitUntil: "networkidle0",
+      timeout: 20_000,
+    });
+    if (!response?.ok()) throw new Error("未能加载截图入口页面");
+    await waitForPrototypeReady(page);
+    return await page.screenshot({ type: "webp", quality: 68, fullPage: false });
+  } finally {
+    await browser?.close().catch(() => undefined);
+    await closePreviewServer(served.server).catch(() => undefined);
+  }
+}
+
 async function performCapture(projectId: string, htmlPath: string, ownerId: string) {
   const pending = await query<{ exists: boolean }>(
     "select exists(select 1 from projects where id = $1 and html_path = $2) as exists",
@@ -98,40 +140,22 @@ async function performCapture(projectId: string, htmlPath: string, ownerId: stri
   );
   if (!pending.rows[0]?.exists) return;
 
-  const executablePath = resolveChromiumExecutable();
-  if (!executablePath) throw new Error("未找到 Chromium/Chrome 可执行文件");
-
-  let browser: Awaited<ReturnType<typeof puppeteer.launch>> | null = null;
-  let previewServer: Server | null = null;
   let previewPath: string | null = null;
   let committed = false;
   try {
-    const served = await startPreviewServer(htmlPath);
-    previewServer = served.server;
-    browser = await puppeteer.launch({
-      executablePath,
-      args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
-      defaultViewport: { width: 1440, height: 900, deviceScaleFactor: 1 },
-      headless: true,
+    const entryFile = storedFileAbsolutePath(htmlPath);
+    const root = path.dirname(entryFile);
+    const entryPath = path.basename(entryFile);
+    const isBundle = isPrototypeEntryName(entryPath);
+    const image = await captureLocalPrototypeScreenshot({
+      entryPath,
+      async readAsset(relativePath) {
+        if (!isBundle && relativePath !== entryPath) return undefined;
+        const target = path.resolve(root, relativePath);
+        if (!target.startsWith(`${root}${path.sep}`)) return undefined;
+        return readFile(target);
+      },
     });
-    const page = await browser.newPage();
-    await page.setRequestInterception(true);
-    const previewOrigin = new URL(served.url).origin;
-    page.on("request", (request) => {
-      const url = request.url();
-      const matchesPreviewOrigin = url.startsWith("http:") && new URL(url).origin === previewOrigin;
-      if (matchesPreviewOrigin || url.startsWith("data:") || url.startsWith("blob:") || url === "about:blank") {
-        void request.continue();
-      } else {
-        void request.abort();
-      }
-    });
-    await page.goto(served.url, {
-      waitUntil: "networkidle0",
-      timeout: 20_000,
-    });
-    await waitForPrototypeReady(page);
-    const image = await page.screenshot({ type: "webp", quality: 68, fullPage: false });
     previewPath = await writePreviewFile(ownerId, projectId, image);
     const result = await withTransaction(async (client) => {
       const current = await client.query<{ preview_path: string | null }>(
@@ -171,9 +195,6 @@ async function performCapture(projectId: string, htmlPath: string, ownerId: stri
       [message, projectId, htmlPath],
     ).catch(() => undefined);
     throw error;
-  } finally {
-    await browser?.close().catch(() => undefined);
-    await closePreviewServer(previewServer).catch(() => undefined);
   }
 }
 

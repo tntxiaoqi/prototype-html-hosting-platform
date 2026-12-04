@@ -15,6 +15,7 @@ import type {
   UserProfile,
 } from "@/lib/types";
 import { DEFAULT_USER_STORAGE_QUOTA_BYTES } from "@/lib/storage-quota";
+import { describeUserDepartments, mapUserDepartments, userDepartmentColumns } from "@/lib/department-memberships";
 
 function isoDate(value: unknown) {
   const date = value instanceof Date ? value : new Date(String(value));
@@ -131,35 +132,35 @@ const projectSelect = `
 
 export async function listProjectsForOwner(ownerId: string): Promise<PrototypeProject[]> {
   if (isDemoMode) return demoStore.projects
-    .filter((project) => project.ownerId === ownerId)
+    .filter((project) => !project.deletedAt && project.ownerId === ownerId)
     .map((project) => ({ ...project, sharePassword: demoStore.sharePasswords.get(project.id) ?? null }));
-  const result = await query(`${projectSelect} where p.owner_id = $1 order by p.updated_at desc`, [ownerId]);
+  const result = await query(`${projectSelect} where p.deleted_at is null and p.owner_id = $1 order by p.updated_at desc`, [ownerId]);
   return result.rows.map((row) => mapProject(row, true));
 }
 
 export async function listPublicProjects(): Promise<PrototypeProject[]> {
   if (isDemoMode) return demoStore.projects
-    .filter((project) => project.isPublic)
+    .filter((project) => !project.deletedAt && project.isPublic)
     .map((project) => ({ ...project, sharePassword: undefined }));
-  const result = await query(`${projectSelect} where p.is_public = true order by p.updated_at desc`);
+  const result = await query(`${projectSelect} where p.deleted_at is null and p.is_public = true order by p.updated_at desc`);
   return result.rows.map((row) => mapProject(row));
 }
 
 export async function listProjectsForDepartments(
   departmentIds: ReadonlySet<string>,
-  { includeShareDetails = false, includeCollaboration = false, ownerId }: {
-    includeShareDetails?: boolean;
+  { managedDepartmentIds = new Set<string>(), includeCollaboration = false, ownerId }: {
+    managedDepartmentIds?: ReadonlySet<string>;
     includeCollaboration?: boolean;
     ownerId?: string;
   } = {},
 ): Promise<PrototypeProject[]> {
   if (departmentIds.size === 0) return [];
   const canSeeShareDetails = (primaryId: string, projectOwnerId: string) =>
-    ownerId === projectOwnerId || (includeShareDetails && departmentIds.has(primaryId));
+    ownerId === projectOwnerId || managedDepartmentIds.has(primaryId);
   if (isDemoMode) {
     return demoStore.projects
-      .filter((project) => departmentIds.has(project.departmentId) ||
-        (includeCollaboration && project.collaborationDepartmentIds?.some((id) => departmentIds.has(id))))
+      .filter((project) => !project.deletedAt && (departmentIds.has(project.departmentId) ||
+        (includeCollaboration && project.collaborationDepartmentIds?.some((id) => departmentIds.has(id)))))
       .map((project) => ({
         ...project,
         shareCode: canSeeShareDetails(project.departmentId, project.ownerId) ? project.shareCode : "",
@@ -171,7 +172,7 @@ export async function listProjectsForDepartments(
                    where cd.project_id = p.id and cd.department_id = any($1::uuid[]))`
     : "";
   const result = await query(
-    `${projectSelect} where p.department_id = any($1::uuid[]) ${collaboration} order by p.updated_at desc`,
+    `${projectSelect} where p.deleted_at is null and (p.department_id = any($1::uuid[]) ${collaboration}) order by p.updated_at desc`,
     [[...departmentIds]],
   );
   return result.rows.map((row) => {
@@ -183,26 +184,31 @@ export async function listProjectsForDepartments(
 
 export async function getProjectById(projectId: string): Promise<PrototypeProject | null> {
   if (isDemoMode) {
-    const project = demoStore.projects.find((item) => item.id === projectId);
+    const project = demoStore.projects.find((item) => item.id === projectId && !item.deletedAt);
     return project ? { ...project, sharePassword: demoStore.sharePasswords.get(project.id) ?? null } : null;
   }
-  const result = await query(`${projectSelect} where p.id = $1`, [projectId]);
+  const result = await query(`${projectSelect} where p.id = $1 and p.deleted_at is null`, [projectId]);
   return result.rows[0] ? mapProject(result.rows[0], true) : null;
 }
 
 export async function getProjectByCode(
   code: string,
   route: "public" | "share",
-): Promise<PrototypeProject | null> {
+): Promise<(PrototypeProject & { currentVersion: number }) | null> {
   if (isDemoMode) {
     const project = demoStore.projects.find((item) =>
-      route === "public" ? item.publicCode === code : item.shareCode === code,
+      !item.deletedAt && (route === "public" ? item.publicCode === code : item.shareCode === code),
     );
-    return project ? { ...project, sharePassword: undefined } : null;
+    return project ? {
+      ...project,
+      sharePassword: undefined,
+      currentVersion: demoStore.currentVersions.get(project.id)?.version ?? 1,
+    } : null;
   }
   const column = route === "public" ? "public_code" : "share_code";
-  const result = await query(`${projectSelect} where p.${column} = $1`, [code]);
-  return result.rows[0] ? mapProject(result.rows[0]) : null;
+  const result = await query(`${projectSelect} where p.${column} = $1 and p.deleted_at is null`, [code]);
+  const row = result.rows[0];
+  return row ? { ...mapProject(row), currentVersion: Number(row.current_version ?? 1) } : null;
 }
 
 function mapUser(row: Record<string, unknown>): UserProfile {
@@ -210,8 +216,7 @@ function mapUser(row: Record<string, unknown>): UserProfile {
     id: String(row.id),
     account: String(row.account),
     name: String(row.name),
-    departmentId: String(row.department_id),
-    departmentName: String(row.department_name ?? "未分配部门"),
+    ...mapUserDepartments(row),
     role: row.role as UserProfile["role"],
     status: row.status as UserProfile["status"],
     mustChangePassword: Boolean(row.must_change_password),
@@ -230,6 +235,7 @@ export async function listUsers(): Promise<UserProfile[]> {
   if (isDemoMode) {
     return demoStore.users.map((user) => ({
       ...user,
+      ...describeUserDepartments(user, demoStore.departments),
       storageUsedBytes: demoStore.projects
         .filter((project) => project.ownerId === user.id)
         .reduce((total, project) => total + getDemoProjectStorageBytes(project), 0),
@@ -240,7 +246,7 @@ export async function listUsers(): Promise<UserProfile[]> {
             u.role, u.status, u.must_change_password, u.temp_password_expires_at,
             u.storage_quota_bytes,
             coalesce(sum(s.storage_bytes), 0) as storage_used_bytes,
-            u.created_at
+            u.created_at, ${userDepartmentColumns}
        from users u join departments d on d.id = u.department_id
        left join project_storage_usage s on s.owner_id = u.id
       group by u.id, d.name
@@ -288,7 +294,7 @@ export async function getPlatformStats(): Promise<PlatformStats> {
       (select count(*) from platform_events where event_type = 'upload')::text as uploads,
       (select count(*) from platform_events where event_type = 'update')::text as updates,
       (select count(*) from login_logs where success = true)::text as logins,
-      (select count(*) from projects)::text as projects,
+      (select count(*) from projects where deleted_at is null)::text as projects,
       (select coalesce(sum(storage_bytes), 0) from project_storage_usage)::text as storage_bytes
   `);
   const row = result.rows[0];
@@ -317,7 +323,7 @@ export async function getScopedPlatformStats(
       uploads: projects.length,
       updates: 0,
       logins: demoStore.loginLogs.filter((item) => item.success && accounts.has(item.account)).length,
-      projects: projects.length,
+      projects: projects.filter((item) => !item.deletedAt).length,
       storageBytes: projects.reduce((total, item) => total + getDemoProjectStorageBytes(item), 0),
     };
   }
@@ -334,7 +340,7 @@ export async function getScopedPlatformStats(
     storage_bytes: string;
   }>(
     `with scoped_projects as (
-       select id from projects where department_id = any($1::uuid[])
+       select id, deleted_at from projects where department_id = any($1::uuid[])
      ), scoped_users as (
        select id from users where department_id = any($1::uuid[])
      )
@@ -344,7 +350,7 @@ export async function getScopedPlatformStats(
        (select count(*) from platform_events where event_type = 'upload' and user_id in (select id from scoped_users))::text as uploads,
        (select count(*) from platform_events where event_type = 'update' and user_id in (select id from scoped_users))::text as updates,
        (select count(*) from login_logs where success = true and user_id in (select id from scoped_users))::text as logins,
-       (select count(*) from scoped_projects)::text as projects,
+       (select count(*) from scoped_projects where deleted_at is null)::text as projects,
        (select coalesce(sum(storage_bytes), 0) from project_storage_usage where department_id = any($1::uuid[]))::text as storage_bytes`,
     [[...departmentIds]],
   );

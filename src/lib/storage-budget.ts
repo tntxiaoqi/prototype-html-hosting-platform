@@ -142,20 +142,31 @@ async function getDiskSpace() {
 }
 
 export async function getPlatformStorageBudget(client?: PoolClient): Promise<PlatformStorageBudget> {
-  const [prototypeUsedBytes, disk, backup] = await Promise.all([
+  const [prototypeUsedBytes, templateUsedBytes, disk, backup] = await Promise.all([
     getStorageUsageBytes(undefined, client),
+    isDemoMode
+      ? Array.from(demoStore.templates.values()).reduce(
+          (total, template) => total + template.summary.fileSize + (template.previewImage?.byteLength ?? 0), 0,
+        )
+      : runQuery<{ total: string }>(client,
+          "select coalesce(sum(file_size + coalesce(octet_length(preview_image), 0)), 0)::text as total from prototype_templates")
+        .then(({ rows }) => Number(rows[0].total)),
     getDiskSpace(),
     getBackupStatus(),
   ]);
   return calculatePlatformStorageBudget(
-    prototypeUsedBytes,
+    prototypeUsedBytes + templateUsedBytes,
     disk.totalBytes,
     disk.availableBytes,
     env.storageReserveRatio,
     backup?.repositorySizeBytes ?? 0,
-    backup?.prototypeVolumeBytes ?? prototypeUsedBytes,
+    backup?.prototypeVolumeBytes ?? prototypeUsedBytes + templateUsedBytes,
     backup?.status ?? null,
   );
+}
+
+export async function lockPlatformStorage(client: PoolClient) {
+  await client.query("select pg_advisory_xact_lock(8072027)");
 }
 
 async function getUserQuotaBytes(ownerId: string, client?: PoolClient) {
@@ -180,7 +191,7 @@ export async function assertUploadWithinBudget(
   if (!Number.isFinite(fileSize) || fileSize <= 0) {
     throw new Error("原型文件不能为空");
   }
-  if (client) await client.query("select pg_advisory_xact_lock(8072027)");
+  if (client) await lockPlatformStorage(client);
   const [platformBudget, userUsedBytes, userQuotaBytes] = client
     ? [
         await getPlatformStorageBudget(client),

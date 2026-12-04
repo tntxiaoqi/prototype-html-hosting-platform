@@ -28,7 +28,8 @@ beforeEach(() => {
   vi.mocked(saveDocumentForActor).mockImplementation(async (_actor, input) => ({
     id: documentId, projectId, name: input.name!, kind: input.kind!, version: 1, currentVersion: 1,
     editedAt: "2026-11-30T00:00:00.000Z", editedBy: "Fixture", tags: [], markdown: input.markdown ?? "",
-    canDelete: true, following: false, versions: [], format: "markdown", externalUrl: null,
+    canDelete: true, canShare: true, following: false, versions: [], format: "markdown", externalUrl: null,
+    description: "", html: null, imageId: null, imageIds: [],
   }));
 });
 

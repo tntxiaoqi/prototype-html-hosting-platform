@@ -1648,6 +1648,41 @@ button {
   font-size: 12px;
 }
 
+.department-project-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.project-follow-filter {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 7px;
+  padding-inline: 8px;
+  min-height: 32px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  white-space: nowrap;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.project-follow-filter input {
+  margin: 0;
+  accent-color: var(--primary);
+}
+
+.project-follow-filter:has(input:disabled) {
+  opacity: .6;
+  cursor: default;
+}
+
+.project-follow-filter:has(input:checked) {
+  background: var(--primary-soft);
+  color: var(--primary-hover);
+}
+
 .projects-toolbar-actions {
   display: flex;
   align-items: center;
@@ -5061,6 +5096,15 @@ button {
   .projects-toolbar-actions .search-box {
     width: 100%;
     min-width: 0;
+  }
+
+  .department-project-toolbar-actions {
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+  }
+
+  .department-project-toolbar-actions .department-project-filters {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
 
   .projects-toolbar-actions > .ui-button {

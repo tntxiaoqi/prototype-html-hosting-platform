@@ -22,7 +22,9 @@ import { PlatformSelect, PlatformTreeSelect } from "@/components/platform-select
 import { Pagination } from "@/components/pagination";
 import { SuccessMessage } from "@/components/success-message";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ProjectMultiSelect } from "@/components/project-multi-select";
 import { withBasePath } from "@/lib/app-path";
+import { canManageOrganizationUser, getMembershipDepartmentIds } from "@/lib/department-memberships";
 import { DEFAULT_USER_STORAGE_QUOTA_MB } from "@/lib/storage-quota";
 import type { Department, UserProfile } from "@/lib/types";
 
@@ -77,6 +79,7 @@ export function OrganizationManager({
   const [role, setRole] = useState<UserProfile["role"]>("user");
   const [status, setStatus] = useState<UserProfile["status"]>("active");
   const [userDepartmentId, setUserDepartmentId] = useState("");
+  const [extraDepartmentIds, setExtraDepartmentIds] = useState<string[]>([]);
   const [userAccount, setUserAccount] = useState("");
   const [userName, setUserName] = useState("");
   const [storageQuotaMb, setStorageQuotaMb] = useState(DEFAULT_USER_STORAGE_QUOTA_MB);
@@ -90,12 +93,20 @@ export function OrganizationManager({
   const [mobileDepartmentsOpen, setMobileDepartmentsOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const isSuper = actor.role === "super_admin";
+  const departmentNamesById = useMemo(() => new Map(departments.map(({ id, name }) => [id, name])), [departments]);
+  const managedDepartmentIds = useMemo(() => new Set(departmentNamesById.keys()), [departmentNamesById]);
+
+  function membershipNames(user: UserProfile) {
+    return getMembershipDepartmentIds(user).map((id) =>
+      departmentNamesById.get(id) ?? user.departmentNames?.[user.departmentIds?.indexOf(id) ?? -1] ?? user.departmentName,
+    );
+  }
 
   const visibleUsers = useMemo(() => {
     const keyword = search.trim().toLocaleLowerCase("zh-CN");
     const ids = selectedDepartment ? descendants(departments, selectedDepartment) : null;
     return users.filter((user) =>
-      (!ids || ids.has(user.departmentId))
+      (!ids || getMembershipDepartmentIds(user).some((id) => ids.has(id)))
       && (!keyword
         || user.name.toLocaleLowerCase("zh-CN").includes(keyword)
         || user.account.toLocaleLowerCase("zh-CN").includes(keyword)),
@@ -110,7 +121,7 @@ export function OrganizationManager({
         const departmentIds = descendants(departments, department.id);
         return [
           department.id,
-          users.filter((user) => departmentIds.has(user.departmentId)).length,
+          users.filter((user) => getMembershipDepartmentIds(user).some((id) => departmentIds.has(id))).length,
         ];
       }),
     ),
@@ -130,7 +141,8 @@ export function OrganizationManager({
     setUserAccount(user?.account ?? "");
     setRole(user?.role ?? "user");
     setStatus(user?.status ?? "active");
-    setUserDepartmentId(user?.departmentId ?? selectedDepartment ?? actor.departmentId);
+    setUserDepartmentId(user?.departmentId ?? (selectedDepartment || actor.departmentId));
+    setExtraDepartmentIds(user ? getMembershipDepartmentIds(user).filter((id) => id !== user.departmentId) : []);
     setUserName(user?.name ?? "");
     setStorageQuotaMb(user ? Math.round(user.storageQuotaBytes / 1024 / 1024) : DEFAULT_USER_STORAGE_QUOTA_MB);
     setError("");
@@ -189,6 +201,7 @@ export function OrganizationManager({
   async function saveUser() {
     const editingUser = activeUser;
     const creating = !editingUser;
+    const departmentIds = getMembershipDepartmentIds({ departmentId: userDepartmentId, departmentIds: extraDepartmentIds });
     const response = await fetch(withBasePath(creating ? "/api/admin/users" : `/api/admin/users/${editingUser.id}`), {
       method: creating ? "POST" : "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -198,6 +211,7 @@ export function OrganizationManager({
         ...(creating || isSuper ? { role } : {}),
         status,
         departmentId: userDepartmentId,
+        departmentIds,
         storageQuotaBytes: Math.round(storageQuotaMb * 1024 * 1024),
       }),
     });
@@ -220,6 +234,10 @@ export function OrganizationManager({
       status,
       departmentId: userDepartmentId,
       departmentName: department?.name ?? item.departmentName,
+      departmentIds,
+      departmentNames: departmentIds.map((id) =>
+        departmentNamesById.get(id) ?? item.departmentNames?.[item.departmentIds?.indexOf(id) ?? -1] ?? item.departmentName,
+      ),
       storageQuotaBytes: Math.round(storageQuotaMb * 1024 * 1024),
     } : item));
     setDialog(null);
@@ -234,7 +252,7 @@ export function OrganizationManager({
     return [
       `人员姓名：${user.name}`,
       `登录账号：${user.account}`,
-      `所属部门：${user.departmentName}`,
+      `所属部门：${membershipNames(user).join("、")}`,
       `角色：${roleLabel(user.role)}`,
       `临时密码：${password}`,
       "有效期：24 小时",
@@ -427,14 +445,15 @@ export function OrganizationManager({
               </tr>
             </thead>
             <tbody>
-              {pagedUsers.map((user, index) => (
-                <tr key={user.id}>
+              {pagedUsers.map((user, index) => {
+                const canManage = canManageOrganizationUser(actor.role, user, managedDepartmentIds);
+                return <tr key={user.id}>
                   <td>{(safePage - 1) * pageSize + index + 1}</td>
                   <td>
                     <b>{user.name}</b>
                     <small>{user.account}</small>
                   </td>
-                  <td>{user.departmentName}</td>
+                  <td>{membershipNames(user).join("、")}</td>
                   <td>
                     <span
                       className={`status-tag${user.role !== "user" ? " status-tag-primary" : ""}`}
@@ -468,7 +487,7 @@ export function OrganizationManager({
                   </td>
                   <td>
                     <div className="table-actions">
-                      {isSuper || user.role === "user" ? (
+                      {canManage ? (
                         <button
                           className="icon-button"
                           title="人员设置"
@@ -477,7 +496,7 @@ export function OrganizationManager({
                           <UserCog size={16} />
                         </button>
                       ) : null}
-                      {isSuper || user.role === "user" ? (
+                      {canManage ? (
                         <button
                           className="icon-button"
                           title="重置密码"
@@ -486,8 +505,7 @@ export function OrganizationManager({
                           <KeyRound size={16} />
                         </button>
                       ) : null}
-                      {user.id !== actor.id &&
-                      (isSuper || user.role === "user") ? (
+                      {user.id !== actor.id && canManage ? (
                         <button
                           className="icon-button danger"
                           title="删除用户"
@@ -498,8 +516,8 @@ export function OrganizationManager({
                       ) : null}
                     </div>
                   </td>
-                </tr>
-              ))}
+                </tr>;
+              })}
             </tbody>
           </table>
           )}
@@ -508,7 +526,7 @@ export function OrganizationManager({
         </div>
       </div>
 
-      <ConfirmDialog open={Boolean(deleteTarget)} title={deleteTarget ? `删除“${deleteTarget.item.name}”？` : "确认删除？"} description={deleteTarget?.type === "user" ? "该人员的原型和账号数据将一并删除，此操作无法恢复。" : "部门删除后无法恢复，请先确认部门内没有人员或下级部门。"} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget?.type === "department") void removeDepartment(deleteTarget.item); if (deleteTarget?.type === "user") void removeUser(deleteTarget.item); }} />
+      <ConfirmDialog open={Boolean(deleteTarget)} title={deleteTarget ? `删除“${deleteTarget.item.name}”？` : "确认删除？"} description={deleteTarget?.type === "user" ? "删除账号无法恢复。名下仍有原型（含回收站）的账号可以停用。" : "部门删除后无法恢复，请先确认部门内没有人员或下级部门。"} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget?.type === "department") void removeDepartment(deleteTarget.item); if (deleteTarget?.type === "user") void removeUser(deleteTarget.item); }} />
 
       {dialog === "department" ? (
         <div className="modal-backdrop">
@@ -591,10 +609,19 @@ export function OrganizationManager({
                   <span className="form-label form-label-required">所属部门</span>
                   <PlatformTreeSelect
                     value={userDepartmentId}
-                    onChange={setUserDepartmentId}
+                    onChange={(id) => {
+                      setUserDepartmentId(id);
+                      setExtraDepartmentIds((current) => current.filter((item) => item !== id));
+                    }}
                     nodes={departments.map((item) => ({ id: item.id, label: item.name, parentId: item.parentId }))}
                   />
                 </label>
+                <ProjectMultiSelect
+                  label="额外部门"
+                  options={departments.filter(({ id }) => id !== userDepartmentId).map(({ id, name }) => ({ id, label: name }))}
+                  selected={extraDepartmentIds}
+                  onChange={setExtraDepartmentIds}
+                />
                 <label className="form-field">
                   <span className="form-label form-label-required">角色</span>
                   <PlatformSelect
@@ -608,7 +635,7 @@ export function OrganizationManager({
                     ]}
                   />
                   <span className="field-help">
-                    {isSuper ? "管理员默认获得所属部门及全部下级部门权限" : "普通管理员只能创建和维护普通用户"}
+                    {isSuper ? "管理员可管理所属部门及下级部门，在额外部门拥有普通成员权限" : "普通管理员只能创建和维护普通用户"}
                   </span>
                 </label>
                 <label className="form-field">
@@ -672,7 +699,7 @@ export function OrganizationManager({
                 <dl>
                   <div><dt>人员姓名</dt><dd>{activeUser.name}</dd></div>
                   <div><dt>登录账号</dt><dd>{activeUser.account}</dd></div>
-                  <div><dt>所属部门</dt><dd>{activeUser.departmentName}</dd></div>
+                  <div><dt>所属部门</dt><dd>{membershipNames(activeUser).join("、")}</dd></div>
                   <div><dt>角色</dt><dd>{roleLabel(activeUser.role)}</dd></div>
                   <div><dt>临时密码</dt><dd><code>{tempPassword}</code></dd></div>
                 </dl>

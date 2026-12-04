@@ -2,9 +2,9 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { decideProjectAccess } from "@/lib/access-policy";
 import { getProjectByCode } from "@/lib/data";
-import { getAllowedDepartmentIds } from "@/lib/department-scope";
+import { getProjectAccessDepartmentIds } from "@/lib/department-scope";
 import { getProjectAsset } from "@/lib/project-content";
-import { prototypeAssetResponse, redirectToLogin } from "@/lib/viewer-response";
+import { prototypeAssetResponse, redirectToLogin, viewerAnnotationScope, viewerAnnotationVersion } from "@/lib/viewer-response";
 
 export async function GET(
   request: Request,
@@ -19,12 +19,15 @@ export async function GET(
     actor: user,
     project,
     route: "public",
-    allowedDepartmentIds: await getAllowedDepartmentIds(user),
+    allowedDepartmentIds: await getProjectAccessDepartmentIds(user),
   });
   if (!decision.allowed) return new NextResponse("无权访问", { status: 403 });
   try {
     const assetPath = asset.join("/");
-    return prototypeAssetResponse(await getProjectAsset(project, assetPath), assetPath);
+    return prototypeAssetResponse(
+      await getProjectAsset(project, assetPath), assetPath, undefined, viewerAnnotationVersion(request, project.currentVersion),
+      viewerAnnotationScope(project.id, user.id),
+    );
   } catch {
     return new NextResponse("资源不存在", { status: 404 });
   }
