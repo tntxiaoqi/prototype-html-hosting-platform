@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createDingTalkAuthorizationUrl, DingTalkError, exchangeDingTalkIdentity, isDingTalkConfigured, sendDingTalkUpdate } from "@/lib/dingtalk";
+import { createDingTalkAuthorizationUrl, DingTalkError, exchangeDingTalkIdentity, isDingTalkConfigured, sendDingTalkLink, sendDingTalkUpdate } from "@/lib/dingtalk";
 import { createDingTalkState, verifyDingTalkState } from "@/lib/dingtalk-binding";
 import { loadDingTalkCredentials } from "@/lib/dingtalk-config";
 
@@ -73,13 +73,41 @@ describe("钉钉接口", () => {
     const request = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ accessToken: "app_access", expireIn: 7200 }))
       .mockResolvedValueOnce(Response.json({ errcode: 0, task_id: 1852 }));
-    const url = "https://example.com/manage/projects/9/versions";
+    const url = "https://example.com/manage/projects/9/versions?version=2";
 
     await sendDingTalkUpdate("target_user", { projectName: "订单原型", version: 2, url }, request);
     expect(request.mock.calls[1][0].toString()).toBe("https://oapi.dingtalk.com/topapi/message/corpconversation/asyncsend_v2?access_token=app_access");
     expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toMatchObject({
       agent_id: 123456789, userid_list: "target_user", to_all_user: false,
-      msg: { msgtype: "link", link: { text: expect.stringContaining("2"), messageUrl: url } },
+      msg: { msgtype: "action_card", action_card: {
+        title: "关注的原型已更新",
+        markdown: expect.stringContaining("「订单原型」已发布 V2"),
+        single_title: "查看详情",
+        single_url: url,
+      } },
+    });
+  });
+
+  it("文档通知把名称作为卡片正文文本并保留文档链接", async () => {
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ accessToken: "app_access", expireIn: 7200 }))
+      .mockResolvedValueOnce(Response.json({ errcode: 0, task_id: 1852 }));
+    const url = "https://example.com/manage/projects/9/documents?document=12";
+
+    await sendDingTalkLink("target_user", {
+      title: "关注的文档已更新",
+      text: "小丁 发布了文档版本「[需求](目标)」 V2。",
+      url,
+    }, request);
+
+    expect(JSON.parse(String(request.mock.calls[1][1]?.body)).msg).toEqual({
+      msgtype: "action_card",
+      action_card: {
+        title: "关注的文档已更新",
+        markdown: "小丁 发布了文档版本「\\[需求\\]\\(目标\\)」 V2。",
+        single_title: "查看详情",
+        single_url: url,
+      },
     });
   });
 
@@ -108,9 +136,10 @@ describe("钉钉接口", () => {
     await sendDingTalkUpdate("target_user", {
       projectName: "订".repeat(200), version: 2, url: "https://example.com/manage/projects/9/versions",
     }, request);
-    const { text } = JSON.parse(String(request.mock.calls[1][1]?.body)).msg.link;
-    expect(Array.from(text).length).toBeLessThanOrEqual(100);
-    expect(text).toContain("V2");
+    const { markdown, single_title: button } = JSON.parse(String(request.mock.calls[1][1]?.body)).msg.action_card;
+    expect(Array.from(markdown).length).toBeLessThanOrEqual(100);
+    expect(markdown).toContain("V2");
+    expect(button).toBe("查看详情");
   });
 
   it("钉钉未返回发送任务编号时报告失败", async () => {

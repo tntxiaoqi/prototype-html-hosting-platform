@@ -202,16 +202,22 @@ export async function sendDingTalkLink(
     throw new DingTalkError("钉钉通知的收件人或链接无效", false);
   }
   if (isDemoMode && request === fetch) throw new DingTalkError("演示模式未启用钉钉通知", false);
+  const text = Array.from(message.text.replace(/[\p{C}]/gu, " ").trim()).slice(0, 100).join("");
+  const markdown = text.replace(/[\\`*_{}[\]()<>#+.!|~=:-]/g, "\\$&");
   const token = await organizationToken(app, tokenRequest);
   const task = await callOrganization(request, "/topapi/message/corpconversation/asyncsend_v2", token, {
     agent_id: app.agentId,
     userid_list: dingUserId,
     to_all_user: false,
-    msg: { msgtype: "link", link: {
-      title: message.title,
-      text: Array.from(message.text.replace(/[\p{C}]/gu, " ").trim()).slice(0, 100).join(""),
-      messageUrl: target.href,
-    } },
+    msg: {
+      msgtype: "action_card",
+      action_card: {
+        title: message.title,
+        markdown,
+        single_title: "查看详情",
+        single_url: target.href,
+      },
+    },
   });
   parseReply(sendTaskSchema, task);
 }
