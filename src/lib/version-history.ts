@@ -33,7 +33,7 @@ export async function authorizeVersionHistory(id: string, manage = false) {
   }
   const canManage = await canManageProject(actor, project);
   if (manage && !canManage) return { response: errorResponse("无权管理此原型", 403) };
-  return { project, canManage };
+  return { project, canManage, actorId: actor.id };
 }
 
 export function errorResponse(message: string, status: number) {
@@ -75,7 +75,7 @@ export async function loadVersionHistory(project: PrototypeProject, canManage: b
             coalesce(a.status, 'initial') as status, a.report, a.error
        from versions v join projects p on p.id = v.project_id
        left join project_version_analyses a on a.project_id = v.project_id and a.version = v.version
-       where p.department_id = $2
+       where p.department_id = $2 and p.deleted_at is null
       order by v.version desc`,
     [project.id, project.departmentId],
   );
@@ -111,7 +111,7 @@ export async function setVersionAnalysisEnabled(project: PrototypeProject, enabl
       if (expectedProvider && active.provider !== expectedProvider) return "configuration-changed";
     }
     const updated = await client.query(
-      "update projects set analysis_enabled = $2 where id = $1 and department_id = $3",
+      "update projects set analysis_enabled = $2 where id = $1 and department_id = $3 and deleted_at is null",
       [project.id, enabled, project.departmentId],
     );
     if (!updated.rowCount) return "not-found";
@@ -129,7 +129,7 @@ export async function setVersionAnalysisEnabled(project: PrototypeProject, enabl
 export async function retryVersionAnalysis(project: PrototypeProject, version: number) {
   return withTransaction(async (client) => {
     const current = await client.query<{ analysis_enabled: boolean }>(
-      "select analysis_enabled from projects where id = $1 and department_id = $2 for update",
+      "select analysis_enabled from projects where id = $1 and department_id = $2 and deleted_at is null for update",
       [project.id, project.departmentId],
     );
     if (!current.rows[0]?.analysis_enabled) return false;
@@ -151,10 +151,10 @@ export async function getVersionProject(project: PrototypeProject, version: numb
   }
   const result = await query<{ html_path: string }>(
     `select p.html_path from projects p
-       where p.id = $1 and p.current_version = $2 and p.department_id = $3
+       where p.id = $1 and p.current_version = $2 and p.department_id = $3 and p.deleted_at is null
      union all
      select a.html_path from project_version_archives a join projects p on p.id = a.project_id
-       where p.id = $1 and a.version = $2 and p.department_id = $3`,
+       where p.id = $1 and a.version = $2 and p.department_id = $3 and p.deleted_at is null`,
     [project.id, version, project.departmentId],
   );
   return result.rows[0] ? { ...project, htmlPath: result.rows[0].html_path } : null;

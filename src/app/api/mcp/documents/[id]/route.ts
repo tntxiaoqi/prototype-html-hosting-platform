@@ -18,8 +18,8 @@ export async function GET(request: Request, context: Context) {
   if (access.response) return access.response;
   try {
     const document = await getDocumentForActor(access.actor, access.documentId);
-    if (document.format === "link") {
-      throw new DocumentError("MCP 文档工具仅支持 Markdown，请在平台打开链接文档", 409, "DOCUMENT_FORMAT_MISMATCH");
+    if (document.format !== "markdown") {
+      throw new DocumentError("MCP 文档工具仅支持 Markdown，请在平台打开此文档", 409, "DOCUMENT_FORMAT_MISMATCH");
     }
     return mcpJson({ ...mcpDocumentResult(document), markdown: document.markdown });
   } catch (error) {

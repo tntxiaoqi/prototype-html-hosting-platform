@@ -41,6 +41,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   }
   if (isDemoMode) {
     const storedProject = demoStore.projects.find((item) => item.id === project.id)!;
+    if (storedProject.deletedAt) return NextResponse.json({ message: "原型不存在或无权操作" }, { status: 404 });
     demoStore.previewFiles.delete(project.id);
     storedProject.previewUrl = null;
     storedProject.previewSize = 0;
@@ -50,10 +51,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return NextResponse.json({ ok: true });
   }
 
-  await query(
-    "update projects set preview_status = 'pending', preview_error = null where id = $1",
+  const updated = await query(
+    "update projects set preview_status = 'pending', preview_error = null where id = $1 and deleted_at is null",
     [project.id],
   );
+  if (!updated.rowCount) return NextResponse.json({ message: "原型不存在或无权操作" }, { status: 404 });
   after(() => captureProjectPreview(project.id, project.htmlPath, project.ownerId));
   return NextResponse.json({ ok: true });
 }

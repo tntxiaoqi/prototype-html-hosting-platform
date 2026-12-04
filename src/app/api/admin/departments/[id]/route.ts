@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { listDepartments } from "@/lib/data";
 import { query } from "@/lib/db";
+import { getMembershipDepartmentIds } from "@/lib/department-memberships";
 import { demoStore } from "@/lib/demo-store";
 import { isDemoMode } from "@/lib/env";
 import { rejectInvalidOrigin } from "@/lib/security";
@@ -90,11 +91,12 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
   const { id } = await context.params;
   const hasReferences = isDemoMode
     ? demoStore.departments.some((item) => item.parentId === id)
-      || demoStore.users.some((item) => item.departmentId === id)
+      || demoStore.users.some((item) => getMembershipDepartmentIds(item).includes(id))
       || demoStore.projects.some((item) => item.departmentId === id || item.collaborationDepartmentIds?.includes(id))
     : Boolean((await query(
       `select exists(select 1 from departments where parent_id = $1)
              or exists(select 1 from users where department_id = $1)
+             or exists(select 1 from user_departments where department_id = $1)
              or exists(select 1 from projects where department_id = $1)
              or exists(select 1 from project_collaboration_departments where department_id = $1) as used`,
         [id],

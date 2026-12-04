@@ -69,7 +69,8 @@ export async function createProjectUpdateNotifications(client: PoolClient, proje
        join projects p on p.id = f.project_id
       where f.project_id = $1
         and (u.id = p.owner_id or u.role = 'super_admin'
-          or (u.role = 'user' and u.department_id in (select department_id from direct_departments))
+          or u.department_id in (select department_id from direct_departments)
+          or exists (select 1 from user_departments ud join direct_departments d using (department_id) where ud.user_id = u.id)
           or (u.role = 'admin' and (
             exists (select 1 from admin_department_scopes s join project_departments d on d.id = s.department_id where s.admin_id = u.id)
             or (u.department_id in (select id from project_departments)

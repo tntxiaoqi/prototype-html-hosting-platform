@@ -165,6 +165,7 @@ export async function updateProjectPublication(
       const name = requestedName ?? project.name;
       const storedProject = demoStore.projects.find((item) => item.id === project.id)!;
       await assertUploadWithinBudget(project.ownerId, upload.totalSize);
+      if (storedProject.deletedAt) throw new PublicationError("原型不存在或无权操作", 404, "PROJECT_NOT_FOUND");
       const metadata = demoStore.currentVersions.get(id) ?? {
         version: 1, uploadedAt: storedProject.createdAt, uploadedBy: storedProject.ownerName,
       };
@@ -200,7 +201,7 @@ export async function updateProjectPublication(
 
     const published = await withTransaction(async (client) => {
       const current = await client.query<{ name: string; current_version: number; analysis_enabled: boolean; department_id: string; owner_id: string }>(
-        "select name, current_version, analysis_enabled, department_id, owner_id from projects where id = $1 for update",
+        "select name, current_version, analysis_enabled, department_id, owner_id from projects where id = $1 and deleted_at is null for update",
         [project.id],
       );
       const previous = current.rows[0];

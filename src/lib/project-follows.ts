@@ -1,7 +1,7 @@
 import "server-only";
 
 import { query, withTransaction } from "@/lib/db";
-import { getAllowedDepartmentIds } from "@/lib/department-scope";
+import { getProjectAccessDepartmentIds } from "@/lib/department-scope";
 import { canViewProject } from "@/lib/project-permission";
 import type { UserProfile } from "@/lib/types";
 
@@ -18,11 +18,11 @@ export async function listFollowedProjects(user: UserProfile) {
             array(select c.department_id from project_collaboration_departments c where c.project_id = p.id)
               as collaboration_department_ids
        from project_follows f join projects p on p.id = f.project_id
-      where f.user_id = $1 order by f.project_id`,
+      where f.user_id = $1 and p.deleted_at is null order by f.project_id`,
     [user.id],
   );
   if (!result.rows.length) return [];
-  const departments = await getAllowedDepartmentIds(user);
+  const departments = await getProjectAccessDepartmentIds(user);
   return result.rows
     .filter((row) => row.owner_id === user.id || departments.has(row.department_id) ||
       row.collaboration_department_ids.some((id) => departments.has(id)))
@@ -39,7 +39,7 @@ export async function projectFollowStatus(userId: string, projectId: string, fol
     if (!user) return null;
 
     const projects = await client.query<Pick<ProjectFollowRow, "owner_id" | "department_id">>(
-      "select owner_id, department_id from projects where id = $1 for share",
+      "select owner_id, department_id from projects where id = $1 and deleted_at is null for share",
       [projectId],
     );
     const project = projects.rows[0];

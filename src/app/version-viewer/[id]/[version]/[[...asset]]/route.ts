@@ -3,14 +3,14 @@ import { withBasePath } from "@/lib/app-path";
 import { getProjectAsset, getProjectHtml } from "@/lib/project-content";
 import { isPrototypeEntryName } from "@/lib/prototype-entry";
 import { authorizeVersionHistory, getVersionProject, parseVersion, versionViewerPath } from "@/lib/version-history";
-import { prototypeAssetResponse, prototypeHtmlResponse } from "@/lib/viewer-response";
+import { prototypeAssetResponse, prototypeHtmlResponse, viewerAnnotationScope, viewerAnnotationVersion } from "@/lib/viewer-response";
 
 function notFound() {
   return new NextResponse("版本或资源不存在", { status: 404, headers: { "cache-control": "private, no-store" } });
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string; version: string; asset?: string[] }> },
 ) {
   const { id, version: rawVersion, asset } = await context.params;
@@ -22,10 +22,13 @@ export async function GET(
   if (!project) return notFound();
 
   try {
+    const annotationScope = viewerAnnotationScope(project.id, access.actorId);
     if (!asset?.length) {
       return prototypeHtmlResponse(await getProjectHtml(project), {
         basePath: withBasePath(versionViewerPath(id, version)),
         forceBase: true,
+        annotationVersion: viewerAnnotationVersion(request, version),
+        annotationScope,
       });
     }
     if (!isPrototypeEntryName(project.htmlPath) || asset.some((part) =>
@@ -36,6 +39,8 @@ export async function GET(
       return prototypeHtmlResponse(new TextDecoder().decode(await getProjectAsset(project, assetPath)), {
         basePath: withBasePath(versionViewerPath(id, version) + directory),
         forceBase: true,
+        annotationVersion: viewerAnnotationVersion(request, version),
+        annotationScope,
       });
     }
     return prototypeAssetResponse(await getProjectAsset(project, assetPath), assetPath);

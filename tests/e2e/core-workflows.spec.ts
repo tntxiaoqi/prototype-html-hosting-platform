@@ -70,13 +70,14 @@ test("导航结构、部门原型筛选和无页签结构正确", async ({ page 
   await projectSearch.fill("");
 
   const sideNav = page.locator(".sidenav");
-  await expect(sideNav.getByRole("link")).toHaveCount(9);
+  await expect(sideNav.getByRole("link")).toHaveCount(11);
   await expect(sideNav.getByRole("link", { name: "AI 助手配置" })).toBeVisible();
   await expect(sideNav.getByText("原型管理", { exact: true })).toBeVisible();
   await expect(sideNav.getByText("系统管理", { exact: true })).toBeVisible();
   await expect(sideNav.getByRole("link", { name: "我的原型" })).toBeVisible();
   await expect(sideNav.getByRole("link", { name: "部门原型" })).toBeVisible();
   await expect(sideNav.getByRole("link", { name: "公开广场" })).toBeVisible();
+  await expect(sideNav.getByRole("link", { name: "模板广场" })).toBeVisible();
   await expect(sideNav.getByRole("link", { name: "MCP 接入" })).toBeVisible();
   await expect(sideNav.getByRole("link", { name: "部门人员" })).toBeVisible();
   await expect(page.locator(".tab-bar")).toHaveCount(0);

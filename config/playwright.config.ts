@@ -18,7 +18,7 @@ export default defineConfig({
   webServer: {
     command: "npm run dev:e2e",
     cwd: projectRoot,
-    url: `${origin}/api/health`,
+    url: `${origin}${process.env.E2E_BASE_PATH ?? ""}/api/health`,
     reuseExistingServer: false,
     timeout: 120_000,
   },

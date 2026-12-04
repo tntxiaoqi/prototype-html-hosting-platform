@@ -3,6 +3,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { mapProfile } from "@/lib/auth";
 import { query } from "@/lib/db";
+import { userDepartmentColumns } from "@/lib/department-memberships";
 import { mcpAvailable, isMcpHttpsRequest } from "@/lib/mcp-availability";
 import { decryptServerSecret, encryptServerSecret } from "@/lib/server-secret";
 
@@ -25,7 +26,7 @@ export async function authenticateMcp(request: Request) {
     const result = await query(
       `select u.id, u.account, u.name, u.department_id, d.name as department_name,
               u.role, u.status, u.must_change_password, u.temp_password_expires_at,
-              u.storage_quota_bytes, u.created_at
+              u.storage_quota_bytes, u.created_at, ${userDepartmentColumns}
          from mcp_access_tokens t join users u on u.id = t.user_id
          join departments d on d.id = u.department_id
         where t.token_hash = $1 and t.session_version = u.session_version

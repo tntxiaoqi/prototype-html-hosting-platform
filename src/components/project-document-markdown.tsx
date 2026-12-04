@@ -11,27 +11,40 @@ import { documentImageAccept, documentImageReference } from "@/lib/project-docum
 import { maxDocumentImageBytes } from "@/lib/project-document-types";
 import styles from "./project-documents.module.css";
 
-const previewOptions: MarkdownPreviewProps = {
-  skipHtml: true,
-  rehypePlugins: [rehypeSanitize],
-  components: {
-    img: ({ src, alt, title }) => (
-      // eslint-disable-next-line @next/next/no-img-element -- Markdown images use their original URLs and project authorization.
-      <img src={typeof src === "string" && documentImageReference(src) ? withBasePath(src) : src}
-        alt={alt ?? ""} title={title} referrerPolicy="no-referrer" />
-    ),
-  },
-};
+function markdownPreviewOptions(sharedImages?: { projectId: string; path: string }): MarkdownPreviewProps {
+  return {
+    skipHtml: true,
+    rehypePlugins: [rehypeSanitize],
+    components: {
+      img: ({ src, alt, title }) => {
+        let imageSrc = src;
+        if (typeof src === "string") {
+          const reference = documentImageReference(src);
+          if (reference) {
+            imageSrc = withBasePath(src);
+            if (sharedImages) {
+              imageSrc = reference.projectId === sharedImages.projectId ? sharedImages.path + "/" + reference.imageId : undefined;
+            }
+          }
+        }
+        // eslint-disable-next-line @next/next/no-img-element -- Markdown images use their original URLs and project authorization.
+        return <img src={imageSrc} alt={alt ?? ""} title={title} referrerPolicy="no-referrer" />;
+      },
+    },
+  };
+}
 const commands = getCommands();
 const extraCommands = getExtraCommands();
 
-export default function ProjectDocumentMarkdown({ markdown, onChange, disabled, imageEndpoint, onImageBusy }: {
+export default function ProjectDocumentMarkdown({ markdown, onChange, disabled, imageEndpoint, onImageBusy, sharedImages }: {
   markdown: string;
   onChange?: (markdown: string) => void;
   disabled?: boolean;
   imageEndpoint?: string;
   onImageBusy?: (busy: boolean) => void;
+  sharedImages?: { projectId: string; path: string };
 }) {
+  const previewOptions = markdownPreviewOptions(sharedImages);
   const container = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const pending = useRef(false);

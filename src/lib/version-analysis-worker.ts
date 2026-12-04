@@ -35,7 +35,7 @@ async function claimNextAnalysis() {
        select a.project_id, a.version
          from project_version_analyses a
          join projects p on p.id = a.project_id
-        where p.analysis_enabled
+        where p.analysis_enabled and p.deleted_at is null
           and ((a.status = 'queued' and a.available_at <= now())
             or (a.status = 'running' and a.lease_until <= now()))
         order by a.available_at, a.project_id, a.version
@@ -89,7 +89,7 @@ function guardedRequest(job: AnalysisJob, request: typeof fetch, provider: AiPro
       }
       // 使用与关闭分析相同的加锁顺序，直到请求发出才释放锁。
       const project = await client.query(
-        "select id from projects where id = $1 and analysis_enabled for share",
+        "select id from projects where id = $1 and analysis_enabled and deleted_at is null for share",
         [job.project_id],
       );
       if (!project.rows.length) throw new VersionAnalysisError("版本分析任务已取消", false);

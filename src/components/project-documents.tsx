@@ -1,16 +1,21 @@
 "use client";
 
-import { ArrowLeft, Bell, BellOff, ClipboardCopy, FilePlus, FileText, History, Link2, Pencil, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Bell, BellOff, CircleHelp, ClipboardCopy, FilePlus, FileText, History, Link2, Pencil, Share2, Trash2, Upload } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PagePanel } from "@/components/page-panel";
+import { ProjectDocumentContent } from "@/components/project-document-content";
+import { ProjectDocumentImageDraft, type DraftImage } from "@/components/project-document-image-draft";
+import { ProjectDocumentShareDialog } from "@/components/project-document-share-dialog";
 import { withBasePath } from "@/lib/app-path";
 import { copyText } from "@/lib/client-clipboard";
+import { documentImageReference } from "@/lib/project-document-image-path";
 import {
-  documentKinds, documentKindLabels, documentNameKey, maxDocumentBytes,
-  type DocumentDetail, type DocumentFormat, type DocumentKind, type DocumentList, type DocumentSummary,
+  documentFileAccept, documentFileFormat, documentKinds, documentKindLabels, documentNameKey,
+  maxDocumentBytes, maxDocumentDescriptionLength, maxDocumentImageBytes, orderedDocumentImages,
+  type DocumentContent, type DocumentDetail, type DocumentKind, type DocumentList, type DocumentSummary,
 } from "@/lib/project-document-types";
 import styles from "./project-documents.module.css";
 
@@ -24,7 +29,7 @@ const draftWarning = "文档有未保存的修改。确定放弃草稿吗？";
 const documentFilters = ["all", ...documentKinds] as const;
 
 type DocumentFilter = (typeof documentFilters)[number];
-type DraftFields = { name: string; kind: DocumentKind; markdown: string; format: DocumentFormat; externalUrl: string | null };
+type DraftFields = DocumentContent & { kind: DocumentKind; images?: DraftImage[]; descriptionEdited?: boolean };
 type VersionTarget = { id: string; version: number };
 type Draft = (DraftFields & { mode: "upload" | "create" }) | (DraftFields & { mode: "edit"; original: DocumentDetail });
 type Confirmation = {
@@ -68,6 +73,10 @@ export function ProjectDocuments({ projectId, initialDocumentId, workspace }: {
 }) {
   const endpoint = withBasePath(`/api/projects/${encodeURIComponent(projectId)}/documents`);
   const fileInput = useRef<HTMLInputElement>(null);
+  const nextDraftImage = useRef(0);
+  const uploadHelpId = useId();
+  const [uploadHelpOpen, setUploadHelpOpen] = useState(false);
+  const [shareTarget, setShareTarget] = useState<DocumentDetail | null>(null);
   const [list, setList] = useState<DocumentList | null>(null);
   const [filter, setFilter] = useState<DocumentFilter>("all");
   const [selected, setSelected] = useState(initialDocumentId);
@@ -91,10 +100,29 @@ export function ProjectDocuments({ projectId, initialDocumentId, workspace }: {
   const matchingUpload = draft?.mode === "upload"
     ? list?.documents.find((document) => document.format !== "link" && documentNameKey(document.name) === documentNameKey(draft.name))
     : undefined;
+  const matchedImageId = matchingUpload?.format === "image" && draft?.format === "image" ? matchingUpload.id : undefined;
+  const matchedVersion = matchingUpload?.version;
+  const imagesReady = draft?.format !== "image" || Boolean(draft.images?.length && draft.images.every((image) => image.id));
   const dirty = Boolean(draft && (
     draft.mode !== "edit" || draft.markdown !== draft.original.markdown
     || draft.kind !== draft.original.kind || draft.name !== draft.original.name || draft.externalUrl !== draft.original.externalUrl
+    || draft.description !== draft.original.description
+    || (draft.images !== undefined && draft.images.map((image) => image.id).join() !== orderedDocumentImages(draft.original).join())
   ));
+
+  useEffect(() => {
+    if (!matchedImageId) return;
+    const controller = new AbortController();
+    request<DocumentDetail>(documentPath(endpoint, matchedImageId), { signal: controller.signal }).then((document) => {
+      if (controller.signal.aborted) return;
+      setDraft((current) => current?.mode === "upload" && current.format === "image" && !current.descriptionEdited
+        && documentNameKey(current.name) === documentNameKey(document.name)
+        ? { ...current, description: document.description } : current);
+    }).catch(() => {
+      // The server retains the current description on replacement if the draft does not explicitly change it.
+    });
+    return () => controller.abort();
+  }, [endpoint, matchedImageId, matchedVersion]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -204,44 +232,103 @@ export function ProjectDocuments({ projectId, initialDocumentId, workspace }: {
     }));
   }
 
-  function startDraft(format: DocumentFormat) {
+  function startDraft(format: "markdown" | "link") {
     if (dirty && !window.confirm(draftWarning)) return;
     setConflict(null);
     setError("");
     setMessage("");
-    setDraft({ mode: "create", format, name: "", kind: "other", markdown: "", externalUrl: format === "link" ? "" : null });
+    setDraft({ mode: "create", format, name: "", kind: "other", markdown: "", externalUrl: null, description: "", html: null, imageId: null, imageIds: [] });
   }
 
-  async function readUpload(file: File) {
-    if (dirty && !window.confirm(draftWarning)) return;
-    if (!/\.md$/i.test(file.name.trim()) || file.name.trim().length > 160) {
-      setError("请选择文件名不超过 160 个字符的 .md 文档。");
+  function updateImages(update: (images: DraftImage[]) => DraftImage[]) {
+    setDraft((current) => current?.format === "image" ? { ...current, images: update(current.images ?? []) } : current);
+  }
+
+  async function uploadImageEntries(images: DraftImage[]) {
+    await change(async () => {
+      for (const image of images) {
+        const file = image.file;
+        if (!file) continue;
+        let result: DraftImage;
+        try {
+          if (documentFileFormat(file.name) !== "image") throw new Error("请选择 PNG、JPEG、WebP 或 GIF 图片。");
+          if (file.size > maxDocumentImageBytes) throw new Error("单张图片最大为 5 MiB。");
+          const form = new FormData();
+          form.set("file", file);
+          const { url } = await request<{ url: string }>(endpoint + "/images", { method: "POST", body: form });
+          const id = documentImageReference(url)?.imageId;
+          if (!id) throw new Error("图片上传失败，请重试。");
+          result = { ...image, id, error: undefined };
+        } catch (cause) {
+          result = { ...image, error: cause instanceof Error ? cause.message : "图片上传失败，请重试。" };
+        }
+        updateImages((current) => current.map((item) => item.key === image.key ? result : item));
+      }
+    });
+  }
+
+  function makeImageEntries(files: File[]) {
+    return files.map((file) => ({ key: `draft-image-${nextDraftImage.current++}`, file }));
+  }
+
+  async function readUpload(files: File[]) {
+    setUploadHelpOpen(false);
+    if (busy || (dirty && !window.confirm(draftWarning))) return;
+    if (files.length > 1 && files.some((item) => documentFileFormat(item.name) !== "image")) {
+      setError("多文件上传仅支持图片。Markdown 和 HTML 请逐个选择。");
+      return;
+    }
+    const file = files[0];
+    if (!file) return;
+    const format = documentFileFormat(file.name);
+    const name = file.name.trim();
+    if (!format || name.length > 160 || !name.slice(0, name.lastIndexOf(".")).trim()) {
+      setError("请选择支持的文档格式，文件名最多 160 个字符。");
+      return;
+    }
+    if (format === "image") {
+      const images = makeImageEntries(files);
+      const title = files.length === 1 ? name : name.slice(0, name.lastIndexOf("."));
+      const existing = list?.documents.find((item) => item.format === "image" && documentNameKey(item.name) === documentNameKey(title));
+      setConflict(null);
+      setDraft({ mode: "upload", name: existing?.name ?? title, kind: existing?.kind ?? "other", format, images,
+        markdown: "", html: null, externalUrl: null, description: "", imageId: null, imageIds: [] });
+      await uploadImageEntries(images);
       return;
     }
     if (file.size > maxDocumentBytes) {
-      setError("Markdown 文件最大为 1 MiB。");
+      setError("文本文档最大为 1 MiB。");
       return;
     }
     await change(async () => {
       const bytes = await file.arrayBuffer();
-      let markdown: string;
+      let text: string;
       try {
-        markdown = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+        text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
       } catch {
-        throw new Error("请使用 UTF-8 编码保存 Markdown 后重新上传。");
+        throw new Error("请使用 UTF-8 编码保存文档后重新上传。");
       }
-      const existing = list?.documents.find(({ name, format }) => format !== "link" && documentNameKey(name) === documentNameKey(file.name));
+      const existing = list?.documents.find((item) => item.format !== "link" && documentNameKey(item.name) === documentNameKey(name));
       setConflict(null);
-      setDraft({ mode: "upload", name: existing?.name ?? file.name, kind: existing?.kind ?? "other", markdown,
-        format: "markdown", externalUrl: null });
+      setDraft({
+        mode: "upload", name: existing?.name ?? name, kind: existing?.kind ?? "other", format, imageId: null, imageIds: [],
+        markdown: format === "markdown" ? text : "", html: format === "html" ? text : null, externalUrl: null, description: "",
+      });
     });
   }
 
   async function save(current: Draft, target?: VersionTarget) {
     await change(async () => {
-      const { name, kind, markdown, format, externalUrl } = current;
+      const { name, kind, markdown, format, externalUrl, description, html } = current;
       const expectedVersion = target?.version;
       const url = target ? documentPath(endpoint, target.id) : endpoint;
+      const content = {
+        markdown: { markdown }, link: { externalUrl: externalUrl ?? "", description }, html: { html },
+        image: {
+          imageIds: current.images?.map((image) => image.id),
+          description: current.mode === "upload" && !current.descriptionEdited ? undefined : description,
+        },
+      }[format];
       let saved: DocumentDetail;
       try {
         saved = await request<DocumentDetail>(url, {
@@ -249,7 +336,7 @@ export function ProjectDocuments({ projectId, initialDocumentId, workspace }: {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...(current.mode !== "edit" || format === "link" ? { name } : {}),
-            kind, format, expectedVersion, ...(format === "link" ? { externalUrl } : { markdown }),
+            kind, format, expectedVersion, ...content,
           }),
         });
       } catch (cause) {
@@ -294,6 +381,7 @@ export function ProjectDocuments({ projectId, initialDocumentId, workspace }: {
   }
 
   function submitDraft(current: Draft) {
+    if (!imagesReady) return;
     if (new TextEncoder().encode(current.markdown).byteLength > maxDocumentBytes) {
       setError("Markdown 正文最大为 1 MiB。");
       return;
@@ -303,7 +391,7 @@ export function ProjectDocuments({ projectId, initialDocumentId, workspace }: {
     else {
       const name = current.name.trim();
       if (!name) {
-        setError(current.format === "link" ? "请填写文档标题。" : "请填写 Markdown 文件名。");
+        setError(current.format === "markdown" ? "请填写 Markdown 文件名。" : "请填写文档名称。");
         return;
       }
       void save({ ...current, name: current.format === "markdown" && !/\.md$/i.test(name) ? `${name}.md` : name });
@@ -383,23 +471,36 @@ export function ProjectDocuments({ projectId, initialDocumentId, workspace }: {
             <h2>{list.projectName}</h2>
             {list.canEdit && (
               <>
-                <input type="file" ref={fileInput} aria-label="上传 Markdown 文件" accept=".md,text/markdown"
+                <input type="file" multiple ref={fileInput} aria-label="上传文档文件" accept={documentFileAccept}
                   hidden onChange={(event) => {
-                    const file = event.target.files?.[0];
+                    const files = Array.from(event.target.files ?? []);
                     event.target.value = "";
-                    if (file) void readUpload(file);
+                    if (files.length) void readUpload(files);
                   }}
                 />
                 <div className={`${styles.actions} ${styles.creationActions}`}>
                   <button type="button" className="ui-button ui-button-primary" disabled={busy} onClick={() => startDraft("markdown")}>
                     <FilePlus size={15} aria-hidden="true" />新建 Markdown
                   </button>
-                  <button type="button" className="ui-button" disabled={busy} onClick={() => fileInput.current?.click()}>
-                    <Upload size={15} aria-hidden="true" />导入 .md
-                  </button>
                   <button type="button" className="ui-button" disabled={busy} onClick={() => startDraft("link")}>
                     <Link2 size={15} aria-hidden="true" />新建链接文档
                   </button>
+                  <div className={styles.uploadActions} onKeyDown={(event) => {
+                    if (event.key === "Escape") setUploadHelpOpen(false);
+                  }}>
+                    <button type="button" className="ui-button" disabled={busy} onClick={() => {
+                      setUploadHelpOpen(false);
+                      fileInput.current?.click();
+                    }}><Upload size={15} aria-hidden="true" />上传</button>
+                    <button type="button" className={styles.uploadHelp} aria-label="支持的上传格式"
+                      aria-expanded={uploadHelpOpen} aria-controls={uploadHelpId} onClick={() => setUploadHelpOpen(!uploadHelpOpen)}>
+                      <CircleHelp size={17} aria-hidden="true" />
+                    </button>
+                    <div className={styles.uploadHint} id={uploadHelpId} hidden={!uploadHelpOpen}>
+                      <p>Markdown（.md）、HTML（.html / .htm），单文件最大 1 MiB。</p>
+                      <p>图片（.png / .jpg / .jpeg / .webp / .gif），单张最大 5 MiB，可多选。</p>
+                    </div>
+                  </div>
                 </div>
               </>
             )}
@@ -451,8 +552,9 @@ export function ProjectDocuments({ projectId, initialDocumentId, workspace }: {
                         setConflict(null);
                         setError("");
                       }}>取消编辑</button>
-                      <button type="button" className="ui-button ui-button-primary" disabled={busy || Boolean(conflict)} onClick={() => submitDraft(draft)}>
-                        {saving ? "正在保存…" : draft.mode === "create" ? "创建文档" : "保存为新版本"}
+                      <button type="button" className="ui-button ui-button-primary" disabled={busy || !imagesReady || Boolean(conflict)} onClick={() => submitDraft(draft)}>
+                        {saving ? "正在保存…" : draft.mode === "create" ? "创建文档"
+                          : draft.mode === "upload" && !matchingUpload ? "上传文档" : "保存为新版本"}
                       </button>
                     </div>
                   </header>
@@ -467,8 +569,8 @@ export function ProjectDocuments({ projectId, initialDocumentId, workspace }: {
                             }}>以此版本为保存基准</button>
                           </div>
                           <p className={styles.muted}>核对下方正文后，可继续编辑当前草稿。</p>
-                          <pre>{conflict.latest.format === "link"
-                            ? `${conflict.latest.name}\n${conflict.latest.externalUrl}` : conflict.latest.markdown}</pre>
+                          {conflict.latest.format === "markdown" ? <pre>{conflict.latest.markdown}</pre>
+                            : <ProjectDocumentContent content={conflict.latest} projectId={projectId} />}
                         </>
                       ) : <button type="button" className="ui-button" disabled={busy} onClick={() => void change(async () => {
                         const latest = await request<DocumentDetail>(documentPath(endpoint, conflict.id));
@@ -479,19 +581,16 @@ export function ProjectDocuments({ projectId, initialDocumentId, workspace }: {
                   {matchingUpload && (
                     <p className={styles.replaceNotice}>保存后将替换「{matchingUpload.name}」的当前版本 V{matchingUpload.version}，并保留历史版本。</p>
                   )}
-                  <div className={styles.fields}>
-                    {(draft.mode === "create" || draft.format === "link") && (
-                      <label className={styles.textField}>
-                        {draft.format === "link" ? "文档标题" : "Markdown 文件名"}
+                  <div className={draft.format === "link" || draft.format === "image" ? `${styles.fields} ${styles.wideFields}` : styles.fields}>
+                    {(draft.mode === "create" || draft.format === "link" || (draft.format === "image" && draft.mode === "upload")) && (
+                      <label className={styles.titleField}>
+                        {draft.format === "link" ? "文档标题" : draft.format === "image" ? "文档名称" : "Markdown 文件名"}
                         <input className={styles.field} value={draft.name} maxLength={160} disabled={busy}
-                          onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
-                      </label>
-                    )}
-                    {draft.format === "link" && (
-                      <label className={styles.textField}>
-                        文档链接
-                        <input className={styles.field} type="url" value={draft.externalUrl ?? ""} maxLength={2048} disabled={busy}
-                          onChange={(event) => setDraft({ ...draft, externalUrl: event.target.value })} />
+                          onChange={(event) => {
+                            const name = event.target.value;
+                            const keepDescription = draft.format !== "image" || draft.descriptionEdited || documentNameKey(name) === documentNameKey(draft.name);
+                            setDraft({ ...draft, name, description: keepDescription ? draft.description : "" });
+                          }} />
                       </label>
                     )}
                     <label className={styles.kindField}>
@@ -501,12 +600,50 @@ export function ProjectDocuments({ projectId, initialDocumentId, workspace }: {
                         {documentKinds.map((kind) => <option key={kind} value={kind}>{documentKindLabels[kind]}</option>)}
                       </select>
                     </label>
+                    {draft.format === "link" && (
+                      <label className={styles.textField}>
+                        文档链接
+                        <input className={styles.field} type="url" value={draft.externalUrl ?? ""} maxLength={2048} disabled={busy}
+                          onChange={(event) => setDraft({ ...draft, externalUrl: event.target.value })} />
+                      </label>
+                    )}
+                    {(draft.format === "link" || draft.format === "image") && (
+                      <label className={styles.textField}>
+                        文档描述
+                        <textarea className={`${styles.field} ${styles.descriptionField}`} value={draft.description}
+                          maxLength={maxDocumentDescriptionLength} rows={6} placeholder="选填" disabled={busy}
+                          onChange={(event) => setDraft({ ...draft, description: event.target.value, descriptionEdited: true })} />
+                      </label>
+                    )}
                   </div>
-                  {draft.format !== "link" && (
+                  {draft.format === "markdown" && (
                     <div className={styles.editor}>
                       <Markdown markdown={draft.markdown} disabled={saving} imageEndpoint={`${endpoint}/images`}
                         onImageBusy={setImageBusy} onChange={(markdown) => setDraft((current) => current && ({ ...current, markdown }))} />
                     </div>
+                  )}
+                  {draft.format === "html" && (
+                    <div className={styles.preview}><ProjectDocumentContent content={draft} projectId={projectId} /></div>
+                  )}
+                  {draft.format === "image" && (
+                    <ProjectDocumentImageDraft images={draft.images ?? []} projectId={projectId} disabled={busy}
+                      onAdd={(files) => {
+                        if (busy) return;
+                        const entries = makeImageEntries(files);
+                        updateImages((current) => [...current, ...entries]);
+                        void uploadImageEntries(entries);
+                      }}
+                      onRetry={(image) => {
+                        if (busy) return;
+                        updateImages((current) => current.map((item) => item.key === image.key ? { ...item, error: undefined } : item));
+                        void uploadImageEntries([image]);
+                      }}
+                      onRemove={(key) => updateImages((current) => current.filter((image) => image.key !== key))}
+                      onMove={(index, offset) => updateImages((current) => {
+                        const order = [...current];
+                        [order[index], order[index + offset]] = [order[index + offset], order[index]];
+                        return order;
+                      })} />
                   )}
                 </>
               ) : detailError ? (
@@ -527,12 +664,18 @@ export function ProjectDocuments({ projectId, initialDocumentId, workspace }: {
                       </div>
                     </div>
                     <div className={styles.actions}>
-                      {list.canEdit && !archived && (
+                      {list.canEdit && !archived && detail.format !== "html" && (
                         <button type="button" className="ui-button ui-button-primary" disabled={busy} onClick={() => {
-                          setDraft({ ...detail, mode: "edit", original: detail });
+                          const images = detail.format === "image" ? orderedDocumentImages(detail).map((id) => ({ id, key: id })) : undefined;
+                          setDraft({ ...detail, mode: "edit", original: detail, images });
                           setError("");
                           setMessage("");
                         }}><Pencil size={14} aria-hidden="true" />编辑</button>
+                      )}
+                      {detail.canShare && !archived && (
+                        <button type="button" className="ui-button" disabled={busy} onClick={() => setShareTarget(detail)}>
+                          <Share2 size={14} aria-hidden="true" />分享
+                        </button>
                       )}
                       {archived && (
                         <button type="button" className="ui-button" disabled={busy} onClick={() => setArchived(null)}>返回当前版本</button>
@@ -582,14 +725,7 @@ export function ProjectDocuments({ projectId, initialDocumentId, workspace }: {
                     </section>
                   )}
                   <div className={styles.preview}>
-                    {shownDocument.format === "link" && shownDocument.externalUrl ? (
-                      <div className={styles.externalLink}>
-                        <strong>{shownDocument.name}</strong>
-                        <a href={shownDocument.externalUrl} target="_blank" rel="noopener noreferrer">
-                          {shownDocument.externalUrl}
-                        </a>
-                      </div>
-                    ) : shownDocument.markdown.trim() ? <Markdown markdown={shownDocument.markdown} /> : <p className={styles.muted}>此版本正文为空。</p>}
+                    <ProjectDocumentContent content={shownDocument} projectId={projectId} />
                   </div>
                 </>
               ) : (
@@ -608,6 +744,8 @@ export function ProjectDocuments({ projectId, initialDocumentId, workspace }: {
           void confirmation.apply();
         }}
       />}
+      {shareTarget && <ProjectDocumentShareDialog documentName={shareTarget.name}
+        endpoint={documentPath(endpoint, shareTarget.id) + "/share"} onClose={() => setShareTarget(null)} />}
     </PagePanel>
   );
 }

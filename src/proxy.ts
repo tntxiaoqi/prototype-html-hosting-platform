@@ -47,6 +47,6 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     "/version-viewer/:path*",
-    "/((?!api/projects(?:/[^/]+/file)?/?$|api/mcp/projects(?:/[^/]+)?/?$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    "/((?!api/projects(?:/[^/]+/file)?/?$|api/mcp/projects(?:/[^/]+)?/?$|api/templates(?:/[^/]+/file)?/?$|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };

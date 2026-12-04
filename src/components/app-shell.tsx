@@ -10,6 +10,7 @@ import {
   FolderKanban,
   KeyRound,
   LayoutGrid,
+  LibraryBig,
   LogOut,
   Menu,
   PanelLeftClose,
@@ -17,6 +18,7 @@ import {
   Plug,
   Settings2,
   Tags,
+  Trash2,
   UserRound,
   UsersRound,
 } from "lucide-react";
@@ -26,7 +28,9 @@ import type { UserProfile } from "@/lib/types";
 
 const routeTitles: Record<string, string> = {
   "/projects": "我的原型",
+  "/projects/trash": "回收站",
   "/square": "公开广场",
+  "/templates": "模板广场",
   "/mcp": "MCP 接入",
   "/admin/invitations": "邀请码",
   "/admin/organization": "部门人员",
@@ -41,7 +45,9 @@ const routeTitles: Record<string, string> = {
 
 const routeTrails: Record<string, string[]> = {
   "/projects": ["原型管理", "我的原型"],
+  "/projects/trash": ["原型管理", "回收站"],
   "/square": ["原型管理", "公开广场"],
+  "/templates": ["原型管理", "模板广场"],
   "/mcp": ["原型管理", "MCP 接入"],
   "/admin/projects": ["原型管理", "部门原型"],
   "/admin/invitations": ["系统管理", "邀请码"],
@@ -74,7 +80,8 @@ function NavLink({
   onNavigate: () => void;
 }) {
   const pathname = usePathname();
-  const active = pathname === href || historyWorkspace(pathname) === href;
+  const active = pathname === href || historyWorkspace(pathname) === href
+    || (href === "/templates" && pathname.startsWith("/templates/"));
   return (
     <Link
       className={`sidenav-link${active ? " is-active" : ""}`}
@@ -105,7 +112,11 @@ export function AppShell({ user, children, showNotifications = false }: {
   const isAdmin = user.role !== "user";
   const isSuperAdmin = user.role === "super_admin";
   const workspace = historyWorkspace(pathname);
-  const trail = workspace ? [...routeTrails[workspace], "版本历史"] : routeTrails[pathname] ?? [routeTitles[pathname] ?? "工作区"];
+  const trail = workspace
+    ? [...routeTrails[workspace], "版本历史"]
+    : pathname.startsWith("/templates/")
+      ? [...routeTrails["/templates"], "模板预览"]
+      : routeTrails[pathname] ?? [routeTitles[pathname] ?? "工作区"];
 
   useEffect(() => {
     const onDocumentClick = (event: MouseEvent) => {
@@ -179,7 +190,9 @@ export function AppShell({ user, children, showNotifications = false }: {
             <div className="sidenav-heading">原型管理</div>
             <NavLink href="/projects" icon={<FolderKanban size={17} />} label="我的原型" onNavigate={closeMobileNav} />
             <NavLink href="/admin/projects" icon={<UsersRound size={17} />} label="部门原型" onNavigate={closeMobileNav} />
+            <NavLink href="/projects/trash" icon={<Trash2 size={17} />} label="回收站" onNavigate={closeMobileNav} />
             <NavLink href="/square" icon={<LayoutGrid size={17} />} label="公开广场" onNavigate={closeMobileNav} />
+            <NavLink href="/templates" icon={<LibraryBig size={17} />} label="模板广场" onNavigate={closeMobileNav} />
             <NavLink href="/mcp" icon={<Plug size={17} />} label="MCP 接入" onNavigate={closeMobileNav} />
           </section>
           {isAdmin ? (

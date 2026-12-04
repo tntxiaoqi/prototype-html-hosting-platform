@@ -5,7 +5,7 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { withTransaction } from "@/lib/db";
 import {
-  attachDocumentImages, loadDocumentImage, referencedDocumentImages, releaseDocumentImages, storeDocumentImage,
+  attachDocumentImages, documentContentImageIds, loadDocumentImage, releaseDocumentImages, storeDocumentImage,
 } from "@/lib/project-document-images";
 import { enqueueDocumentNotification } from "@/lib/document-notifications";
 import { isDemoMode } from "@/lib/env";
@@ -19,7 +19,7 @@ import {
   requireExpectedDocumentVersion, requireMultipleDocumentVersions, sameDocumentContent, type DocumentSaveInput,
 } from "@/lib/project-document-input";
 import {
-  documentNameKey, type DocumentDetail, type DocumentFormat, type DocumentKind, type DocumentList, type DocumentSummary, type DocumentVersion,
+  documentImageMimeType, documentNameKey, type DocumentContent, type DocumentDetail, type DocumentKind, type DocumentList, type DocumentSummary, type DocumentVersion,
 } from "@/lib/project-document-types";
 import { canManageProject, canViewProject } from "@/lib/project-permission";
 import type { UserProfile } from "@/lib/types";
@@ -60,14 +60,10 @@ interface DocumentRow {
   following: boolean;
 }
 
-interface VersionRow {
+interface VersionRow extends DocumentContent {
   version: number;
-  name: string;
   kind: DocumentKind;
   tags: string[];
-  markdown: string;
-  format: DocumentFormat;
-  externalUrl: string | null;
   editedBy: string;
   editedAt: Date;
 }
@@ -75,14 +71,15 @@ interface VersionRow {
 const documentColumns = `d.id, d.created_by as "createdBy", d.current_version as "currentVersion",
   d.last_version as "lastVersion",
   exists (select 1 from project_document_follows f where f.document_id = d.id and f.user_id = $2) as following`;
-const versionColumns = `v.version, v.name, v.kind, v.tags, v.format, v.external_url as "externalUrl",
+const versionColumns = `v.version, v.name, v.kind, v.tags, v.format,
   v.edited_by_name as "editedBy", v.edited_at as "editedAt"`;
+const contentColumns = `v.markdown, v.external_url as "externalUrl", v.description, v.html, v.image_id as "imageId", v.image_ids as "imageIds"`;
 
 function versionSummary(row: Pick<VersionRow, "version" | "editedBy" | "editedAt">): DocumentVersion {
   return { version: row.version, editedBy: row.editedBy, editedAt: row.editedAt.toISOString() };
 }
 
-function documentSummary(doc: DocumentRow, row: Omit<VersionRow, "markdown">, actor: UserProfile, canManage: boolean): DocumentSummary {
+function documentSummary(doc: DocumentRow, row: Pick<VersionRow, "version" | "name" | "kind" | "format" | "tags" | "editedBy" | "editedAt">, actor: UserProfile, canManage: boolean): DocumentSummary {
   return {
     ...versionSummary(row),
     id: doc.id,
@@ -91,6 +88,7 @@ function documentSummary(doc: DocumentRow, row: Omit<VersionRow, "markdown">, ac
     format: row.format,
     tags: row.tags,
     canDelete: canManage || doc.createdBy === actor.id,
+    canShare: canManage,
     following: doc.following,
   };
 }
@@ -122,7 +120,7 @@ export async function withDocumentProject<T>(
     }
     const { rows: [project] } = await client.query<ProjectRow>(
       `select id, name, department_id as "departmentId", owner_id as "ownerId"
-         from projects where id = $1 ${write ? "for update" : "for share"}`,
+         from projects where id = $1 and deleted_at is null ${write ? "for update" : "for share"}`,
       [projectId],
     );
     if (!project || !(await canViewProject(user, project, client))) {
@@ -152,7 +150,7 @@ async function requireDocument(client: PoolClient, projectId: string, actorId: s
 
 async function loadVersion(client: PoolClient, documentId: string, version: number) {
   const { rows: [row] } = await client.query<VersionRow>(
-    `select ${versionColumns}, v.markdown from project_document_versions v
+    `select ${versionColumns}, ${contentColumns} from project_document_versions v
       where v.document_id = $1 and v.version = $2`, [documentId, version],
   );
   if (!row) throw documentVersionUnavailable();
@@ -176,6 +174,10 @@ async function getDetail(
     currentVersion: doc.currentVersion,
     markdown: row.markdown,
     externalUrl: row.externalUrl,
+    description: row.description,
+    html: row.html,
+    imageId: row.imageId,
+    imageIds: row.imageIds,
     versions: await loadVersions(client, doc.id),
   };
 }
@@ -183,7 +185,7 @@ async function getDetail(
 export function listDocumentsForActor(actor: UserProfile, projectId: string): Promise<DocumentList> {
   if (isDemoMode) return listDemoDocuments(actor, projectId);
   return withDocumentProject(actor, { projectId }, false, async (client, user, project, canManage) => {
-    const { rows } = await client.query<DocumentRow & Omit<VersionRow, "markdown">>(
+    const { rows } = await client.query<DocumentRow & Pick<VersionRow, "version" | "name" | "kind" | "format" | "tags" | "editedBy" | "editedAt">>(
       `select ${documentColumns}, ${versionColumns}
          from project_documents d
          join project_document_versions v on v.document_id = d.id and v.version = d.current_version
@@ -212,10 +214,11 @@ export function getDocumentForActor(actor: UserProfile, documentId: string, proj
 export async function saveDocumentForActor(actor: UserProfile, input: DocumentSaveInput) {
   const data = parseDocumentSave(input);
   if (!input.documentId && (!input.projectId || data.name === undefined)) {
-    throw new DocumentError("请填写 Markdown 文件名", 400, "INVALID_DOCUMENT_NAME");
+    throw new DocumentError("请填写文档名称", 400, "INVALID_DOCUMENT_NAME");
   }
   // Keep the serialized fields stable for existing MCP operation records.
-  const { format, externalUrl, ...markdownData } = data;
+  const { format, externalUrl, name, kind, tags, markdown, expectedVersion } = data;
+  const markdownData = { name, kind, tags, markdown, expectedVersion };
   const fingerprintFields = input.documentId
     ? ["document_update", input.documentId, markdownData]
     : ["document_create", input.projectId, markdownData];
@@ -244,7 +247,7 @@ export async function saveDocumentForActor(actor: UserProfile, input: DocumentSa
       }
     }
     const nameKey = data.format === "link" ? `link:${randomUUID()}` : documentNameKey(data.name ?? "");
-    let doc = input.documentId || data.format === "markdown"
+    let doc = input.documentId || data.format !== "link"
       ? await findDocument(client, project.id, user.id, input.documentId ? { id: input.documentId } : { nameKey })
       : undefined;
     if (!doc && (input.documentId || data.expectedVersion !== undefined)) throw documentUnavailable();
@@ -265,13 +268,15 @@ export async function saveDocumentForActor(actor: UserProfile, input: DocumentSa
       }
       const { rows: [saved] } = await client.query<VersionRow>(
         `insert into project_document_versions as v
-           (document_id, version, name, kind, tags, markdown, edited_by, edited_by_name, format, external_url)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-         returning ${versionColumns}, v.markdown`,
-        [doc.id, version, content.name, content.kind, content.tags, content.markdown, user.id, user.name, content.format, content.externalUrl],
+           (document_id, version, name, kind, tags, markdown, edited_by, edited_by_name, format, external_url, description, html, image_id, image_ids)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+         returning ${versionColumns}, ${contentColumns}`,
+        [doc.id, version, content.name, content.kind, content.tags, content.markdown, user.id, user.name,
+          content.format, content.externalUrl, content.description, content.html, content.imageId, content.imageIds],
       );
       await client.query("update project_documents set current_version = $2, last_version = $2 where id = $1", [doc.id, version]);
-      await attachDocumentImages(client, project.id, doc.id, version, referencedDocumentImages(content.markdown, project.id));
+      await attachDocumentImages(client, project.id, doc.id, version, documentContentImageIds(content, project.id),
+        data.legacyImage ? documentImageMimeType(content.name) : undefined);
       doc = { ...doc, currentVersion: version, lastVersion: version };
       row = saved;
       if (existingDocument) {

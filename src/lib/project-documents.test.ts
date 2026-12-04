@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { demoStore, resetDemoStore } from "@/lib/demo-store";
 import { maxDocumentBytes } from "@/lib/project-document-types";
 import {
-  deleteDocumentForActor, followDocumentForActor, getDocumentForActor, listDocumentsForActor, saveDocumentForActor,
+  deleteDocumentForActor, followDocumentForActor, getDocumentForActor, listDocumentsForActor, saveDocumentForActor, saveImageForActor,
 } from "@/lib/project-documents";
+import { getSharedDocumentImage, manageDocumentShare } from "@/lib/project-document-shares";
 
 vi.mock("@/lib/env", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/lib/env")>(),
@@ -22,20 +23,53 @@ function scenario() {
 beforeEach(resetDemoStore);
 
 describe("prototype documents", () => {
+  it("versions an ordered image collection and only shares the current collection", async () => {
+    const { owner, projectId } = scenario();
+    const imageA = await saveImageForActor(owner, projectId, { mimeType: "image/png", bytes: Buffer.from([1]) });
+    const imageB = await saveImageForActor(owner, projectId, { mimeType: "image/jpeg", bytes: Buffer.from([2]) });
+    const imageC = await saveImageForActor(owner, projectId, { mimeType: "image/gif", bytes: Buffer.from([3]) });
+    const current = await saveDocumentForActor(owner, {
+      projectId, format: "image", name: "走查截图", imageIds: [imageB, imageA], description: "V1 说明",
+    });
+    expect(current).toMatchObject({ imageId: imageB, imageIds: [imageB, imageA], description: "V1 说明", version: 1 });
+    const share = await manageDocumentShare(owner, projectId, current.id, { enabled: true });
+    const code = new URL(share.url!).pathname.split("/").filter(Boolean).at(-1)!;
+    await expect(getSharedDocumentImage(code, imageA)).resolves.toMatchObject({ mimeType: "image/png" });
+    await expect(getSharedDocumentImage(code, imageC)).resolves.toBeNull();
+    const update = { projectId, documentId: current.id, format: "image" as const, expectedVersion: 1 };
+    await expect(saveDocumentForActor(owner, { ...update, imageIds: [], description: "" })).rejects.toMatchObject({ status: 400 });
+    await expect(saveDocumentForActor(owner, { ...update, imageIds: [imageB, imageC], description: "" }))
+      .resolves.toMatchObject({ imageIds: [imageB, imageC], description: "", version: 2 });
+    await expect(getDocumentForActor(owner, current.id, projectId, 1))
+      .resolves.toMatchObject({ imageIds: [imageB, imageA], description: "V1 说明" });
+    await expect(getSharedDocumentImage(code, imageA)).resolves.toBeNull();
+    await expect(deleteDocumentForActor(owner, projectId, current.id, 2)).resolves.toEqual({ currentVersion: 1 });
+    await expect(getSharedDocumentImage(code, imageA)).resolves.toMatchObject({ mimeType: "image/png" });
+  });
+
+  it("keeps legacy image input and permits a description-only edit", async () => {
+    const { owner, projectId } = scenario();
+    const imageId = await saveImageForActor(owner, projectId, { mimeType: "image/png", bytes: Buffer.from([1]) });
+    const initial = await saveDocumentForActor(owner, { projectId, format: "image", name: "旧截图.png", imageId });
+    expect(initial).toMatchObject({ imageId, imageIds: [imageId] });
+    await expect(saveDocumentForActor(owner, {
+      projectId, documentId: initial.id, expectedVersion: 1, format: "image", description: "补充描述",
+    })).resolves.toMatchObject({ imageId, imageIds: [imageId], version: 2, description: "补充描述" });
+  });
   it("saves an empty Markdown document and keeps same-title links independent and versioned", async () => {
     const { owner, projectId } = scenario();
     await expect(saveDocumentForActor(owner, { projectId, name: "空白.md", markdown: "" })).resolves.toMatchObject({
       format: "markdown", version: 1, kind: "other", markdown: "",
     });
-    const input = { projectId, name: "项目链接", format: "link" as const, externalUrl: "https://example.com/one" };
+    const input = { projectId, name: "项目链接", format: "link" as const, externalUrl: "https://example.com/one", description: "初版描述" };
     const first = await saveDocumentForActor(owner, input);
     const second = await saveDocumentForActor(owner, { ...input, externalUrl: "http://example.com/two" });
     expect(second.id).not.toBe(first.id);
     await expect(saveDocumentForActor(owner, {
-      ...input, documentId: first.id, expectedVersion: 1, name: "新版链接", externalUrl: "https://example.com/three",
-    })).resolves.toMatchObject({ format: "link", name: "新版链接", version: 2, externalUrl: "https://example.com/three" });
+      ...input, documentId: first.id, expectedVersion: 1, name: "新版链接", externalUrl: "https://example.com/three", description: "新版描述",
+    })).resolves.toMatchObject({ format: "link", name: "新版链接", version: 2, externalUrl: "https://example.com/three", description: "新版描述" });
     await expect(getDocumentForActor(owner, first.id, projectId, 1)).resolves.toMatchObject({
-      name: input.name, externalUrl: input.externalUrl, format: "link",
+      name: input.name, externalUrl: input.externalUrl, format: "link", description: "初版描述",
     });
     await expect(saveDocumentForActor(owner, {
       projectId, documentId: first.id, expectedVersion: 2, markdown: "# Markdown",
@@ -43,6 +77,19 @@ describe("prototype documents", () => {
     await expect(saveDocumentForActor(owner, {
       ...input, externalUrl: "javascript:alert(1)",
     })).rejects.toMatchObject({ code: "INVALID_DOCUMENT_URL" });
+  });
+
+  it("versions HTML uploads by filename and preserves the original source", async () => {
+    const { owner, projectId } = scenario();
+    const input = { projectId, name: "页面.HTM", format: "html" as const, html: "<h1>初版</h1>" };
+    const first = await saveDocumentForActor(owner, input);
+    expect(first).toMatchObject({ format: "html", version: 1, html: input.html });
+    const replacement = { ...input, html: "<h1>新版</h1>" };
+    await expect(saveDocumentForActor(owner, replacement)).rejects.toMatchObject({ code: "DOCUMENT_EXISTS" });
+    await expect(saveDocumentForActor(owner, { ...replacement, expectedVersion: 1 })).resolves.toMatchObject({
+      id: first.id, version: 2, html: replacement.html,
+    });
+    await expect(getDocumentForActor(owner, first.id, projectId, 1)).resolves.toMatchObject({ html: input.html });
   });
 
   it("keeps an identical UTF-8 document on its existing version and matches normalized filenames", async () => {

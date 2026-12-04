@@ -46,11 +46,13 @@ export function PrototypeUploadPicker({
   onChange,
   onError,
   disabled = false,
+  selectedHint = "上传后自动生成首页截图",
 }: {
   selection: PrototypeUploadSelection | null;
   onChange: (selection: PrototypeUploadSelection) => void;
   onError: (message: string) => void;
   disabled?: boolean;
+  selectedHint?: string;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
@@ -90,7 +92,7 @@ export function PrototypeUploadPicker({
       <input ref={folderInput} disabled={disabled} className="folder-input" type="file" multiple {...({ webkitdirectory: "", directory: "" } as React.InputHTMLAttributes<HTMLInputElement>)} onChange={(event) => { const files = Array.from(event.target.files ?? []); accept(files, files.map((file) => file.webkitRelativePath || file.name)); }} />
       {selection?.kind === "folder" ? <FolderUp size={32} /> : selection ? <FileArchive size={32} /> : <UploadCloud size={32} />}
       <b>{selection?.label ?? "拖放单 HTML、ZIP、RAR 或项目文件夹到此处"}</b>
-      <span>{selection ? `${formatBytes(selection.size)} · 上传后自动生成首页截图` : "压缩包和项目文件夹的根首页支持 index.html 或 preview.html"}</span>
+      <span>{selection ? `${formatBytes(selection.size)} · ${selectedHint}` : "压缩包和项目文件夹的根首页支持 index.html 或 preview.html"}</span>
       <div className="upload-choice-actions">
         <button className="ui-button" disabled={disabled} type="button" onClick={() => fileInput.current?.click()}><FileArchive size={15} />选择 HTML / ZIP / RAR</button>
         <button className="ui-button" disabled={disabled} type="button" onClick={() => folderInput.current?.click()}><FolderUp size={15} />选择项目文件夹</button>

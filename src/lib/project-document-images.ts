@@ -7,7 +7,7 @@ import { query } from "@/lib/db";
 import { demoStore } from "@/lib/demo-store";
 import { DocumentError } from "@/lib/project-document-input";
 import { documentImageReference } from "@/lib/project-document-image-path";
-import { maxDocumentImageBytes } from "@/lib/project-document-types";
+import { maxDocumentImageBytes, orderedDocumentImages, type DocumentContent } from "@/lib/project-document-types";
 import { readUploadForm } from "@/lib/upload-form";
 
 type DocumentImage = { mimeType: string; bytes: Buffer };
@@ -107,8 +107,14 @@ function getDemoImage(projectId: string, id: string) {
   return image;
 }
 
-export function attachDemoDocumentImages(projectId: string, ids: string[]) {
+export function documentContentImageIds(content: DocumentContent, projectId: string) {
+  if (content.format === "image") return orderedDocumentImages(content);
+  return content.format === "markdown" ? referencedDocumentImages(content.markdown, projectId) : [];
+}
+
+export function attachDemoDocumentImages(projectId: string, ids: string[], mimeType?: string) {
   const images = ids.map((id) => getDemoImage(projectId, id));
+  if (mimeType && images.some((image) => image.mimeType !== mimeType)) throw imageFormatMismatch();
   for (const image of images) image.references++;
 }
 
@@ -119,13 +125,18 @@ export function releaseDemoDocumentImages(projectId: string, ids: string[]) {
   }
 }
 
-export async function attachDocumentImages(client: PoolClient, projectId: string, documentId: string, version: number, ids: string[]) {
+function imageFormatMismatch() {
+  return new DocumentError("图片内容与文件扩展名不匹配", 400, "INVALID_DOCUMENT_IMAGE");
+}
+
+export async function attachDocumentImages(client: PoolClient, projectId: string, documentId: string, version: number, ids: string[], mimeType?: string) {
   if (!ids.length) return;
   const result = await client.query(
-    "update project_document_images set attached = true where project_id = $1 and id = any($2::uuid[])",
+    "update project_document_images set attached = true where project_id = $1 and id = any($2::uuid[]) returning mime_type",
     [projectId, ids],
   );
   if (result.rowCount !== ids.length) throw imageUnavailable();
+  if (mimeType && result.rows.some((row) => row.mime_type !== mimeType)) throw imageFormatMismatch();
   await client.query(
     "insert into project_document_version_images (document_id, version, image_id) select $1, $2, unnest($3::uuid[])",
     [documentId, version, ids],

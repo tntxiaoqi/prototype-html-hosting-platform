@@ -49,6 +49,7 @@ services:
       NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-/manage}
       MANAGE_URL: ${MANAGE_URL:-https://${SITE_DOMAIN:-prototype-demo.example.com}${NEXT_PUBLIC_BASE_PATH:-/manage}}
       DEMO_URL: ${DEMO_URL:-https://${SITE_DOMAIN:-prototype-demo.example.com}${NEXT_PUBLIC_BASE_PATH:-/manage}}
+      PROTOTYPE_ANNOTATIONS_ENABLED: ${PROTOTYPE_ANNOTATIONS_ENABLED:-false}
       AUTH_COOKIE_DOMAIN: ${AUTH_COOKIE_DOMAIN-.${ROOT_DOMAIN:-example.com}}
       ALLOW_HTTP_AUTH: ${ALLOW_HTTP_AUTH:-false}
       SESSION_SIGNING_SECRET: ${SESSION_SIGNING_SECRET}

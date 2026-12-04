@@ -41,11 +41,12 @@ export async function recordProjectVisit(
 ) {
   if (isDemoMode) {
     const storedProject = demoStore.projects.find((item) => item.id === project.id);
-    if (storedProject) storedProject.visitCount += 1;
+    if (storedProject && !storedProject.deletedAt) storedProject.visitCount += 1;
     return;
   }
   await query(
-    "insert into project_visits (project_id, user_id, visitor_key, access_type) values ($1, $2, $3, $4)",
+    `insert into project_visits (project_id, user_id, visitor_key, access_type)
+     select id, $2, $3, $4 from projects where id = $1 and deleted_at is null`,
     [project.id, userId, visitorKey, accessType],
   );
 }

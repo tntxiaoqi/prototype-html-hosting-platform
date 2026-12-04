@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
-import { normalizeBasePath, prefixWithBasePath, urlUnderBase } from "@/lib/app-path";
+import { defaultTreeAdapter, parse } from "parse5";
+import { normalizeBasePath, prefixWithBasePath, urlUnderBase, withBasePath as appPath } from "@/lib/app-path";
 import { env } from "@/lib/env";
 import { VISITOR_COOKIE } from "@/lib/visitor-session";
 
@@ -49,11 +51,37 @@ function withBasePath(html: string, basePath: string, force = false) {
     : `${base}${html}`;
 }
 
+export function viewerAnnotationVersion(request: Request, version: number) {
+  const enabled = process.env.PROTOTYPE_ANNOTATIONS_ENABLED ?? (process.env.NODE_ENV === "development" ? "true" : "false");
+  return enabled === "true" && request.headers.get("x-prototype-preview-capture") !== "1" ? version : undefined;
+}
+
+export function viewerAnnotationScope(projectId: string, actorId: string) {
+  return createHash("sha256").update(JSON.stringify([projectId, actorId])).digest("hex");
+}
+
+function withAnnotationToolbar(html: string, version: number | undefined, annotationScope?: string) {
+  if (version === undefined) return html;
+  const doc = parse(html, { sourceCodeLocationInfo: true });
+  const element = doc.childNodes.find(defaultTreeAdapter.isElementNode);
+  if (!element) return html;
+  const children = element.childNodes.filter(defaultTreeAdapter.isElementNode);
+  const head = children.find((node) => node.tagName === "head")?.sourceCodeLocation;
+  const body = children.find((node) => node.tagName === "body")?.sourceCodeLocation;
+  // Use parser offsets to leave the uploaded markup and its document mode intact.
+  const offset = head?.endTag?.startOffset ?? head?.startTag?.endOffset ?? body?.startTag?.endOffset;
+  const scriptUrl = new URL(appPath("/project/annotation-toolbar.js"), env.demoUrl).href;
+  const scopeAttribute = annotationScope ? ` data-prototype-annotation-scope="${escapeHtml(annotationScope)}"` : "";
+  const script = `<script async src="${escapeHtml(scriptUrl)}" data-prototype-version="${version}"${scopeAttribute}></script>`;
+  return offset === undefined ? html + script : html.slice(0, offset) + script + html.slice(offset);
+}
+
 export function prototypeHtmlResponse(
   html: string,
-  options: { basePath: string; visitorId?: string; forceBase?: boolean },
+  options: { basePath: string; visitorId?: string; forceBase?: boolean; annotationVersion?: number; annotationScope?: string },
 ) {
-  const response = new NextResponse(withBasePath(html, options.basePath, options.forceBase), {
+  const original = withBasePath(html, options.basePath, options.forceBase);
+  const response = new NextResponse(withAnnotationToolbar(original, options.annotationVersion, options.annotationScope), {
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "private, no-store, max-age=0",
@@ -93,8 +121,19 @@ export function assetContentType(assetPath: string) {
   return types[extension] ?? "application/octet-stream";
 }
 
-export function prototypeAssetResponse(content: Uint8Array, assetPath: string, visitorId?: string) {
-  const response = new NextResponse(Buffer.from(content), {
+export function prototypeAssetResponse(
+  content: Uint8Array, assetPath: string, visitorId?: string, annotationVersion?: number, annotationScope?: string,
+) {
+  let body: BodyInit = Buffer.from(content);
+  if (annotationVersion !== undefined && /\.html?$/i.test(assetPath)) {
+    try {
+      const html = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
+      body = withAnnotationToolbar(html, annotationVersion, annotationScope);
+    } catch {
+      // Serve the original bytes for content that cannot be safely decoded.
+    }
+  }
+  const response = new NextResponse(body, {
     headers: {
       "content-type": assetContentType(assetPath),
       "cache-control": "private, no-store, max-age=0",

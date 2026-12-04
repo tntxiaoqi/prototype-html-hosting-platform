@@ -3,13 +3,15 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getCurrentUser } from "@/lib/auth";
 import { listUsers } from "@/lib/data";
-import { query } from "@/lib/db";
+import { withTransaction } from "@/lib/db";
 import { getAllowedDepartmentIds } from "@/lib/department-scope";
+import { canManageOrganizationUser } from "@/lib/department-memberships";
 import { demoStore } from "@/lib/demo-store";
 import { isDemoMode } from "@/lib/env";
 import { rejectInvalidOrigin } from "@/lib/security";
 import { readRequestJson } from "@/lib/request-json";
 import { createTemporaryPassword, temporaryPasswordExpiry } from "@/lib/temp-password";
+import { getLockedOrganizationUser } from "@/lib/user-department-settings";
 
 const schema = z.object({ password: z.string().min(10).max(64).optional() });
 
@@ -21,7 +23,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const { id } = await context.params;
   const target = (await listUsers()).find((item) => item.id === id);
   const allowed = await getAllowedDepartmentIds(actor);
-  if (!target || (actor.role !== "super_admin" && (!allowed.has(target.departmentId) || target.role !== "user"))) {
+  if (!target || !canManageOrganizationUser(actor.role, target, allowed)) {
     return NextResponse.json({ message: "人员不存在或超出管理范围" }, { status: 404 });
   }
   const parsed = schema.safeParse(await readRequestJson(request));
@@ -34,13 +36,19 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     storedTarget.mustChangePassword = true;
     storedTarget.tempPasswordExpiresAt = expiresAt;
   } else {
-    await query(
-      `update users set password_hash = $1, must_change_password = true,
-              temp_password_expires_at = $2, session_version = session_version + 1,
-              updated_at = now()
-        where id = $3`,
-      [await hash(tempPassword, 10), expiresAt, id],
-    );
+    const passwordHash = await hash(tempPassword, 10);
+    const updated = await withTransaction(async (client) => {
+      const current = await getLockedOrganizationUser(client, id);
+      if (!current || !canManageOrganizationUser(actor.role, current, allowed)) return false;
+      await client.query(
+        `update users set password_hash = $1, must_change_password = true,
+                temp_password_expires_at = $2, session_version = session_version + 1,
+                updated_at = now()
+          where id = $3`, [passwordHash, expiresAt, id],
+      );
+      return true;
+    });
+    if (!updated) return NextResponse.json({ message: "人员不存在或超出管理范围" }, { status: 404 });
   }
   return NextResponse.json({ tempPassword, expiresAt });
 }

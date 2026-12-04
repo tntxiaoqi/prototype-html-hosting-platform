@@ -1,7 +1,11 @@
 import type { PrototypeProject } from "@/lib/types";
 
-export function formatShareDetails(project: PrototypeProject, shareUrl: string) {
-  const lines = [`原型名称：${project.name}`, `分享链接：${shareUrl}`];
+export function formatShareDetails(
+  project: Pick<PrototypeProject, "name" | "shareExpiresAt" | "sharePassword">,
+  shareUrl: string,
+  label = "原型名称",
+) {
+  const lines = [`${label}：${project.name}`, `分享链接：${shareUrl}`];
   if (project.shareExpiresAt) {
     lines.push(`截止时间：${new Date(project.shareExpiresAt).toLocaleString("zh-CN", { hour12: false })}`);
   }
