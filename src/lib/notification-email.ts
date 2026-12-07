@@ -59,7 +59,7 @@ export async function sendProjectUpdateEmail(
       from: { name: "氧屋产品托管平台", address: config.from },
       to: [{ name: "", address: recipient }],
       subject: `「${projectName}」已发布 V${update.version}`,
-      text: `你关注的原型「${projectName}」已发布 V${update.version}。\n\n查看该版本及变更报告\n${update.url}\n\n可在平台取消关注，或在个人资料中清空通知邮箱。`,
+      text: `你关注的原型「${projectName}」已发布 V${update.version}。\n\n查看该版本及变更报告\n${update.url}\n\n可在平台取消关注此原型以停止接收更新通知。`,
     });
     if (!result.accepted.length) throw new NotificationEmailError(false);
   } catch (error) {

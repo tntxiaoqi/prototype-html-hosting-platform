@@ -29,13 +29,3 @@
   gap: 10px 16px;
   overflow-wrap: anywhere;
 }
-
-.emailForm {
-  display: grid;
-  gap: 10px;
-  width: min(100%, 360px);
-}
-
-.emailForm p {
-  margin: 0;
-}

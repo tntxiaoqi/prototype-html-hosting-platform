@@ -193,7 +193,7 @@ docker compose -f deploy/compose.yml --profile standalone-proxy up -d --build
 
 ## 原型更新邮件
 
-在「个人资料 → 邮件通知」保存选填邮箱，再关注有权限查看的原型。发布新版后会收到带版本历史链接的邮件。清空邮箱或取消关注即可停止接收。
+个人资料暂时隐藏邮箱设置。此前已保存通知邮箱的用户，仍可收到所关注原型的新版邮件。取消关注即可停止接收该原型的更新通知。
 
 在服务端 `.env` 填写 `SMTP_HOST` 和发件地址 `SMTP_FROM`。需要 SMTP 认证时同时填写 `SMTP_USER`、`SMTP_PASSWORD`。端口 `SMTP_PORT` 默认为 `587`，使用 STARTTLS，端口 `465` 使用直接 TLS。服务重启后读取配置；待发邮件保存在数据库中。邮件链接使用 `MANAGE_URL`，收件人需要能访问该地址。[SMTP 配置文档](https://nodemailer.com/smtp)
 

@@ -1,23 +1,15 @@
 import { Building2, ShieldCheck, UserRound } from "lucide-react";
-import { NotificationEmailForm } from "@/components/notification-email-form";
 import { requireUser } from "@/lib/auth";
 import { withBasePath } from "@/lib/app-path";
 import { dingTalkBindingMessages, getDingTalkBinding, isDingTalkBindingAvailable } from "@/lib/dingtalk-binding";
-import { query } from "@/lib/db";
-import { isDemoMode } from "@/lib/env";
-import { isNotificationEmailConfigured } from "@/lib/notification-email";
 import styles from "./profile.module.css";
 
 type ProfilePageProps = { searchParams: Promise<{ dingtalk?: string | string[] }> };
 
 export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   const [user, params] = await Promise.all([requireUser(), searchParams]);
-  const [binding, email, available] = await Promise.all([
+  const [binding, available] = await Promise.all([
     getDingTalkBinding(user.id),
-    isDemoMode ? null : query<{ notification_email: string | null }>(
-      "select notification_email from users where id = $1",
-      [user.id],
-    ).then(({ rows }) => rows[0]?.notification_email ?? null),
     isDingTalkBindingAvailable(),
   ]);
   const result = typeof params.dingtalk === "string" && Object.hasOwn(dingTalkBindingMessages, params.dingtalk)
@@ -42,16 +34,6 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
             <div><dt><ShieldCheck size={16} />账号角色</dt><dd>{role}</dd></div>
           </dl>
         </div>
-
-        <section className={styles.settings} aria-labelledby="email-heading">
-          <header className={styles.heading}>
-            <h2 id="email-heading">邮件通知</h2>
-            <p>保存邮箱后，关注的原型发布新版时会发送邮件。清空并保存可停止邮件通知。</p>
-          </header>
-          {isDemoMode ? <p className={styles.message}>演示模式暂不支持邮件通知。</p> : (
-            <NotificationEmailForm email={email ?? ""} configured={isNotificationEmailConfigured()} className={styles.emailForm} />
-          )}
-        </section>
 
         <section className={styles.settings} aria-labelledby="dingtalk-heading">
           <header className={styles.heading}>
