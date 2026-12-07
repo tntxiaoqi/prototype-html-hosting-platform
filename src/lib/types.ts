@@ -21,6 +21,7 @@ export interface UserProfile {
   tempPasswordExpiresAt: string | null;
   storageQuotaBytes: number;
   storageUsedBytes?: number;
+  dingTalkBound?: boolean;
   createdAt: string;
 }
 

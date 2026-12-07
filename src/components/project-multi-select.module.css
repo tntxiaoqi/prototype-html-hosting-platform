@@ -24,6 +24,10 @@
   white-space: nowrap;
 }
 
+.compactIcon {
+  display: none;
+}
+
 .panel {
   display: grid;
   gap: 8px;
@@ -90,4 +94,35 @@
   background: transparent;
   color: inherit;
   cursor: pointer;
+}
+
+@media (max-width: 899px) {
+  :global(.projects-layout) .inline .trigger {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  :global(.projects-layout) .inline .trigger[data-active] {
+    border-color: var(--primary);
+    background: var(--primary-soft);
+    color: var(--primary-hover);
+  }
+
+  :global(.projects-layout) .inline .trigger > span,
+  :global(.projects-layout) .inline .chevron {
+    display: none;
+  }
+
+  :global(.projects-layout) .inline .compactIcon {
+    display: block;
+  }
+}
+
+@media (max-width: 479px) {
+  :global(.projects-layout) .inline .panel {
+    inset-inline: 0 auto;
+    width: min(240px, calc(100vw - 80px));
+  }
 }

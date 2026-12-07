@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, X } from "lucide-react";
+import { ChevronDown, Tag, X } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Department } from "@/lib/types";
 import styles from "./project-multi-select.module.css";
@@ -22,6 +22,7 @@ export function ProjectMultiSelect({ label, options, selected, onChange, inline 
   const [search, setSearch] = useState("");
   const count = options.filter((option) => !option.disabled && selected.includes(option.id)).length;
   const visibleOptions = options.filter((option) => option.label.toLowerCase().includes(search.trim().toLowerCase()));
+  const triggerLabel = `${inline ? label : "选择部门"}${count ? ` · ${count}` : ""}`;
 
   return (
     <div className={inline ? styles.inline : styles.field}>
@@ -40,9 +41,10 @@ export function ProjectMultiSelect({ label, options, selected, onChange, inline 
           }
         }}
       >
-        <summary className={`ui-button ${styles.trigger}`}>
-          <span>{inline ? label : "选择部门"}{count ? ` · ${count}` : ""}</span>
-          <ChevronDown size={14} aria-hidden="true" />
+        <summary className={`ui-button ${styles.trigger}`} title={inline ? triggerLabel : undefined} aria-label={inline ? triggerLabel : undefined} data-active={inline && count > 0 ? true : undefined}>
+          {inline && <Tag className={styles.compactIcon} size={16} aria-hidden="true" />}
+          <span>{triggerLabel}</span>
+          <ChevronDown className={styles.chevron} size={14} aria-hidden="true" />
         </summary>
         <div className={styles.panel}>
           <input className="ui-input" value={search} aria-label={`搜索${label}`} placeholder={`搜索${label}`} onChange={(event) => setSearch(event.target.value)} />

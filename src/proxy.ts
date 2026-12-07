@@ -11,7 +11,15 @@ function preserveVersionHistoryLink(request: NextRequest) {
       headers.set("x-prototype-history-return-to", `${withBasePath(pathname)}?version=${version}`);
     }
   }
-  return NextResponse.next({ request: { headers } });
+  const response = NextResponse.next({ request: { headers } });
+  if (/^\/projects\/[^/]+\/review\/?$/.test(pathname)) {
+    const configuredViewer = process.env.DEMO_URL ?? process.env.NEXT_PUBLIC_DEMO_URL;
+    const viewer = configuredViewer ? new URL(configuredViewer) : null;
+    if (viewer && ["http:", "https:"].includes(viewer.protocol)) {
+      response.headers.set("Content-Security-Policy", "frame-src " + viewer.origin + "; frame-ancestors 'none'");
+    }
+  }
+  return response;
 }
 
 export function proxy(request: NextRequest) {

@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { prototypeAssetResponse, prototypeHtmlResponse, viewerAnnotationVersion, viewerReturnTo } from "@/lib/viewer-response";
+import { prototypeAssetResponse, prototypeHtmlResponse, viewerAnnotationVersion, viewerMessagePage, viewerReturnTo } from "@/lib/viewer-response";
 
 afterEach(() => vi.unstubAllEnvs());
+
+it("uses the platform logo for the viewer message and its browser tab", async () => {
+  const html = await viewerMessagePage({ title: "访问原型", message: "请输入分享密码", passwordForm: true }).text();
+  expect(html).toMatch(/<link rel="icon" type="image\/png" href="https?:\/\/[^"]+\/project\/platform-logo\.png">/);
+  expect(html).toMatch(/<img class="mark" src="https?:\/\/[^"]+\/project\/platform-logo\.png" alt="" width="44" height="44">/);
+});
 
 describe("floating annotation toolbar", () => {
   it("保留关闭开关和缩略图请求的原始 HTML", async () => {

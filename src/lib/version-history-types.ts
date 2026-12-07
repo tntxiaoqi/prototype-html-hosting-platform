@@ -20,6 +20,7 @@ export interface ProjectVersionSummary {
   uploadedAt: string;
   uploadedBy: string;
   viewerUrl: string;
+  reviewUrl?: string;
   status: VersionAnalysisStatus;
   report: VersionReport | null;
   error: string | null;

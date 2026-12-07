@@ -22,3 +22,7 @@ export function urlUnderBase(baseUrl: string, pathname: string) {
   if (!pathname.startsWith("/")) throw new Error("URL 路径必须以 / 开头");
   return `${baseUrl.replace(/\/+$/g, "")}${pathname}`;
 }
+
+export function projectReviewPath(id: string, version?: number) {
+  return `/projects/${encodeURIComponent(id)}/review${version === undefined ? "" : "?version=" + version}`;
+}

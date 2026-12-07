@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { defaultTreeAdapter, parse } from "parse5";
 import { normalizeBasePath, prefixWithBasePath, urlUnderBase, withBasePath as appPath } from "@/lib/app-path";
 import { env } from "@/lib/env";
+import { platformLogoPath } from "@/lib/brand";
 import { VISITOR_COOKIE } from "@/lib/visitor-session";
 
 export function escapeHtml(value: string) {
@@ -60,8 +61,7 @@ export function viewerAnnotationScope(projectId: string, actorId: string) {
   return createHash("sha256").update(JSON.stringify([projectId, actorId])).digest("hex");
 }
 
-function withAnnotationToolbar(html: string, version: number | undefined, annotationScope?: string) {
-  if (version === undefined) return html;
+function injectViewerScript(html: string, script: string) {
   const doc = parse(html, { sourceCodeLocationInfo: true });
   const element = doc.childNodes.find(defaultTreeAdapter.isElementNode);
   if (!element) return html;
@@ -70,18 +70,28 @@ function withAnnotationToolbar(html: string, version: number | undefined, annota
   const body = children.find((node) => node.tagName === "body")?.sourceCodeLocation;
   // Use parser offsets to leave the uploaded markup and its document mode intact.
   const offset = head?.endTag?.startOffset ?? head?.startTag?.endOffset ?? body?.startTag?.endOffset;
+  return offset === undefined ? html + script : html.slice(0, offset) + script + html.slice(offset);
+}
+
+function withAnnotationToolbar(html: string, version: number | undefined, annotationScope?: string) {
+  if (version === undefined) return html;
   const scriptUrl = new URL(appPath("/project/annotation-toolbar.js"), env.demoUrl).href;
   const scopeAttribute = annotationScope ? ` data-prototype-annotation-scope="${escapeHtml(annotationScope)}"` : "";
-  const script = `<script async src="${escapeHtml(scriptUrl)}" data-prototype-version="${version}"${scopeAttribute}></script>`;
-  return offset === undefined ? html + script : html.slice(0, offset) + script + html.slice(offset);
+  return injectViewerScript(html, `<script async src="${escapeHtml(scriptUrl)}" data-prototype-version="${version}"${scopeAttribute}></script>`);
 }
 
 export function prototypeHtmlResponse(
   html: string,
-  options: { basePath: string; visitorId?: string; forceBase?: boolean; annotationVersion?: number; annotationScope?: string },
+  options: { basePath: string; visitorId?: string; forceBase?: boolean; annotationVersion?: number; annotationScope?: string; teamReviewBridge?: boolean },
 ) {
   const original = withBasePath(html, options.basePath, options.forceBase);
-  const response = new NextResponse(withAnnotationToolbar(original, options.annotationVersion, options.annotationScope), {
+  let body = withAnnotationToolbar(original, options.annotationVersion, options.annotationScope);
+  if (options.teamReviewBridge) {
+    const origin = new URL(env.manageUrl).origin;
+    const scriptUrl = new URL(appPath("/project/annotation-bridge.js"), env.demoUrl).href;
+    body = injectViewerScript(body, `<script defer src="${escapeHtml(scriptUrl)}" data-review-origin="${escapeHtml(origin)}"></script>`);
+  }
+  const response = new NextResponse(body, {
     headers: {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "private, no-store, max-age=0",
@@ -151,11 +161,12 @@ export function viewerMessagePage(input: {
   passwordForm?: boolean;
   error?: string;
 }) {
+  const logoUrl = escapeHtml(urlUnderBase(env.demoUrl, platformLogoPath));
   const error = input.error ? `<div class="error">${escapeHtml(input.error)}</div>` : "";
   const form = input.passwordForm
     ? `<form method="post"><label for="share-password">访问密码</label><div class="row"><input id="share-password" name="password" type="password" autofocus required maxlength="64" placeholder="请输入分享密码"><button type="submit">访问原型</button></div></form>`
     : `<a href="${escapeHtml(urlUnderBase(env.manageUrl, "/projects"))}">返回原型中心</a>`;
-  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(input.title)}</title><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;color:#223355;background:#f5f7fa;font:14px "Microsoft YaHei",sans-serif}.box{width:min(460px,100%);padding:32px;border:1px solid #dde1eb;border-radius:8px;background:#fff}.mark{width:44px;height:44px;display:grid;place-items:center;margin-bottom:24px;color:#fff;border-radius:8px;background:#3388ff;font-weight:700}h1{margin:0 0 10px;color:#081126;font-size:22px}p{margin:0 0 24px;color:#6b7a99;line-height:1.7}label{display:block;margin-bottom:8px}.row{display:grid;grid-template-columns:1fr auto;gap:8px}input{height:40px;padding:0 10px;border:1px solid #dde1eb;border-radius:4px;outline:none}input:focus{border-color:#3388ff;box-shadow:0 0 0 2px #d6edff}button,a{height:40px;display:inline-flex;align-items:center;justify-content:center;padding:0 18px;color:#fff;border:0;border-radius:4px;background:#3388ff;text-decoration:none;cursor:pointer}.error{margin-bottom:12px;color:#ff4433}</style></head><body><main class="box"><div class="mark">E</div><h1>${escapeHtml(input.title)}</h1><p>${escapeHtml(input.message)}</p>${error}${form}</main></body></html>`;
+  const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(input.title)}</title><link rel="icon" type="image/png" href="${logoUrl}"><style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;color:#223355;background:#f5f7fa;font:14px "Microsoft YaHei",sans-serif}.box{width:min(460px,100%);padding:32px;border:1px solid #dde1eb;border-radius:8px;background:#fff}.mark{display:block;width:44px;height:44px;object-fit:contain;margin-bottom:24px}h1{margin:0 0 10px;color:#081126;font-size:22px}p{margin:0 0 24px;color:#6b7a99;line-height:1.7}label{display:block;margin-bottom:8px}.row{display:grid;grid-template-columns:1fr auto;gap:8px}input{height:40px;padding:0 10px;border:1px solid #dde1eb;border-radius:4px;outline:none}input:focus{border-color:#3388ff;box-shadow:0 0 0 2px #d6edff}button,a{height:40px;display:inline-flex;align-items:center;justify-content:center;padding:0 18px;color:#fff;border:0;border-radius:4px;background:#3388ff;text-decoration:none;cursor:pointer}.error{margin-bottom:12px;color:#ff4433}</style></head><body><main class="box"><img class="mark" src="${logoUrl}" alt="" width="44" height="44"><h1>${escapeHtml(input.title)}</h1><p>${escapeHtml(input.message)}</p>${error}${form}</main></body></html>`;
   return new NextResponse(html, {
     status: input.code ?? 200,
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },

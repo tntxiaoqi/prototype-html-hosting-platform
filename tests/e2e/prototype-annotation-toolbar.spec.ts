@@ -255,6 +255,10 @@ test("图片模式可保存图片标注，授权截图写入图片并释放媒�
   await layer.getByRole("button", { name: "截取当前标签页", exact: true }).click();
   await expect(layer.getByRole("img", { name: "标注图片预览" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-test-capture-ended", "yes");
+  await layer.getByRole("button", { name: "放大查看标注图片" }).click();
+  const imageViewer = layer.getByRole("dialog", { name: "标注图片大图" });
+  await expect(imageViewer.getByRole("img", { name: "标注图片" })).toBeVisible();
+  await imageViewer.getByRole("button", { name: "关闭大图" }).click();
   await layer.getByRole("button", { name: "添加", exact: true }).click();
   await expect(layer.getByRole("button", { name: "标注 1" })).toBeVisible();
   await page.reload();
@@ -266,6 +270,61 @@ test("图片模式可保存图片标注，授权截图写入图片并释放媒�
   const download = page.waitForEvent("download");
   await layer.getByRole("button", { name: "下载图片" }).click();
   expect((await download).suggestedFilename()).toMatch(/\.png$/);
+});
+
+test("窄屏打开标注大图，可滚动查看原图并回到原型弹窗中的草稿", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.setViewportSize({ width: 390, height: 620 });
+  await openFixture(page);
+  await page.getByRole("button", { name: "打开弹窗" }).click();
+  const layer = page.locator(toolbar);
+  await layer.getByRole("button", { name: "展开标注工具" }).click();
+  await layer.getByRole("button", { name: "图片模式" }).click();
+  await page.getByRole("button", { name: "提交审批" }).click();
+  const title = layer.getByRole("textbox", { name: "标注标题" });
+  const note = layer.getByRole("textbox", { name: "修改意见" });
+  await title.fill("检查窄屏布局");
+  await note.fill("预览后继续编辑");
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1200;
+    canvas.height = 800;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#16335e";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/png").split(",")[1];
+  });
+  await layer.getByLabel("添加图片").setInputFiles({
+    name: "wide.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(png, "base64"),
+  });
+
+  await layer.getByAltText("标注图片预览").click();
+  const viewer = layer.getByRole("dialog", { name: "标注图片大图" });
+  const image = viewer.getByRole("img", { name: "标注图片" });
+  await expect(image).toBeVisible();
+  await expect.poll(() => image.evaluate((element) => element.getBoundingClientRect().width)).toBeLessThan(390);
+  await viewer.getByRole("button", { name: "原始大小" }).click();
+  await expect.poll(() => image.evaluate((element) => element.getBoundingClientRect().width)).toBe(1200);
+  const imageArea = viewer.getByRole("region", { name: "图片查看区域" });
+  await imageArea.hover();
+  await page.mouse.wheel(400, 200);
+  await expect.poll(() => imageArea.evaluate((element) => Math.min(element.scrollLeft, element.scrollTop))).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  const thumbnail = layer.getByRole("button", { name: "放大查看标注图片" });
+  await expect(viewer).toBeHidden();
+  await expect(thumbnail).toBeFocused();
+  await expect(page.locator("dialog[open] output")).toHaveText("等待提交");
+  await expect(title).toHaveValue("检查窄屏布局");
+  await expect(note).toHaveValue("预览后继续编辑");
+
+  await thumbnail.press("Enter");
+  await expect(viewer.getByRole("button", { name: "原始大小" })).toBeVisible();
+  await page.mouse.click(2, 2);
+  await expect(viewer).toBeHidden();
+  await layer.getByRole("button", { name: "复制图片" }).click();
+  await expect.poll(() => page.evaluate(async () => (await navigator.clipboard.read())[0]?.types)).toContain("image/png");
 });
 
 test("旧英文设置仍显示中文，配色、序号、详细导出与自动清除按偏好生效", async ({ page, context }) => {

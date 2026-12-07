@@ -3,6 +3,7 @@ import { requireUser } from "@/lib/auth";
 import { listCategories, listDepartments, listProjectsForDepartments } from "@/lib/data";
 import { getAllowedDepartmentIds, getProjectAccessDepartmentIds } from "@/lib/department-scope";
 import { env } from "@/lib/env";
+import { teamReviewEnabled } from "@/lib/project-review";
 
 export default async function AdminProjectsPage() {
   const actor = await requireUser();
@@ -25,6 +26,7 @@ export default async function AdminProjectsPage() {
       canManageAllDepartments={actor.role === "super_admin"}
       categories={categories}
       demoUrl={env.demoUrl}
+      teamReview={teamReviewEnabled()}
       canManage={canManage}
     />
   );

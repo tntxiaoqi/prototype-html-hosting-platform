@@ -2,6 +2,7 @@ import { ProjectsWorkspace } from "@/components/projects-workspace";
 import { requireUser } from "@/lib/auth";
 import { listCategories, listDepartments, listGroups, listProjectsForOwner } from "@/lib/data";
 import { env } from "@/lib/env";
+import { teamReviewEnabled } from "@/lib/project-review";
 import { getStorageUsageBytes } from "@/lib/storage-budget";
 
 export default async function ProjectsPage() {
@@ -21,6 +22,7 @@ export default async function ProjectsPage() {
       departments={departments}
       ownerDepartmentId={user.departmentId}
       demoUrl={env.demoUrl}
+      teamReview={teamReviewEnabled()}
       storageBytes={storageBytes}
       storageLimitBytes={user.storageQuotaBytes}
     />

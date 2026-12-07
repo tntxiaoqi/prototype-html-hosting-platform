@@ -182,13 +182,18 @@ export async function listProjectsForDepartments(
   });
 }
 
-export async function getProjectById(projectId: string): Promise<PrototypeProject | null> {
+export async function getProjectById(projectId: string): Promise<(PrototypeProject & { currentVersion: number }) | null> {
   if (isDemoMode) {
     const project = demoStore.projects.find((item) => item.id === projectId && !item.deletedAt);
-    return project ? { ...project, sharePassword: demoStore.sharePasswords.get(project.id) ?? null } : null;
+    return project ? {
+      ...project,
+      sharePassword: demoStore.sharePasswords.get(project.id) ?? null,
+      currentVersion: demoStore.currentVersions.get(project.id)?.version ?? 1,
+    } : null;
   }
   const result = await query(`${projectSelect} where p.id = $1 and p.deleted_at is null`, [projectId]);
-  return result.rows[0] ? mapProject(result.rows[0], true) : null;
+  const row = result.rows[0];
+  return row ? { ...mapProject(row, true), currentVersion: Number(row.current_version ?? 1) } : null;
 }
 
 export async function getProjectByCode(
@@ -227,6 +232,7 @@ function mapUser(row: Record<string, unknown>): UserProfile {
     storageUsedBytes: row.storage_used_bytes === undefined
       ? undefined
       : Number(row.storage_used_bytes),
+    dingTalkBound: Boolean(row.dingtalk_bound),
     createdAt: isoDate(row.created_at),
   };
 }
@@ -245,6 +251,7 @@ export async function listUsers(): Promise<UserProfile[]> {
     `select u.id, u.account, u.name, u.department_id, d.name as department_name,
             u.role, u.status, u.must_change_password, u.temp_password_expires_at,
             u.storage_quota_bytes,
+            exists (select 1 from user_dingtalk_bindings b where b.user_id = u.id) as dingtalk_bound,
             coalesce(sum(s.storage_bytes), 0) as storage_used_bytes,
             u.created_at, ${userDepartmentColumns}
        from users u join departments d on d.id = u.department_id

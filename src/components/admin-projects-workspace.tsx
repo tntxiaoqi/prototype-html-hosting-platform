@@ -30,7 +30,7 @@ import {
   type PrototypeUploadSelection,
 } from "@/components/prototype-upload-picker";
 import { copyText } from "@/lib/client-clipboard";
-import { withBasePath } from "@/lib/app-path";
+import { projectReviewPath, withBasePath } from "@/lib/app-path";
 import { toDatetimeLocalValue } from "@/lib/datetime-local";
 import { formatShareDetails } from "@/lib/share-details";
 import { collectProjectTags } from "@/lib/project-tags";
@@ -86,6 +86,7 @@ export function AdminProjectsWorkspace({
   canManageAllDepartments,
   categories,
   demoUrl,
+  teamReview,
   canManage,
 }: {
   initialProjects: PrototypeProject[];
@@ -96,6 +97,7 @@ export function AdminProjectsWorkspace({
   canManageAllDepartments: boolean;
   categories: BusinessCategory[];
   demoUrl: string;
+  teamReview: boolean;
   canManage: boolean;
 }) {
   const router = useRouter();
@@ -218,6 +220,10 @@ export function AdminProjectsWorkspace({
   const downloadUrl = (project: PrototypeProject) => withBasePath(`/api/projects/${project.id}/download`);
   const canManageProject = (project: PrototypeProject) => project.ownerId === actorId
     || canManageAllDepartments || (canManage && allowedDepartmentIds.has(project.departmentId));
+
+  function projectUrl(project: PrototypeProject) {
+    return teamReview ? withBasePath(projectReviewPath(project.id)) : `${demoUrl}/project/${project.publicCode}/`;
+  }
 
   function renderActions(project: PrototypeProject) {
     const management = canManageProject(project) ? {
@@ -493,7 +499,7 @@ export function AdminProjectsWorkspace({
                 <div className="prototype-preview-shell">
                   <a
                     className="prototype-preview"
-                    href={`${demoUrl}/project/${project.publicCode}/`}
+                    href={projectUrl(project)}
                     target="_blank"
                     rel="noreferrer"
                     aria-label={`打开原型 ${project.name}`}
@@ -512,7 +518,7 @@ export function AdminProjectsWorkspace({
                 </div>
                 <div className="prototype-card-body">
                   <div className="prototype-title-row">
-                    <a className="prototype-name" href={`${demoUrl}/project/${project.publicCode}/`} target="_blank" rel="noreferrer">{project.name}</a>
+                    <a className="prototype-name" href={projectUrl(project)} target="_blank" rel="noreferrer">{project.name}</a>
                     <span className="prototype-title-tags">
                       <span className={`status-tag${project.shareEnabled ? " status-tag-primary" : ""}`}>{project.shareEnabled ? "已共享" : "未共享"}</span>
                       <span className={`status-tag${project.isPublic ? " status-tag-success" : ""}`}>{project.isPublic ? "已公开" : "未公开"}</span>
@@ -553,7 +559,7 @@ export function AdminProjectsWorkspace({
                     <td>
                       <a
                         className="table-link"
-                        href={`${demoUrl}/project/${project.publicCode}/`}
+                        href={projectUrl(project)}
                         target="_blank"
                         rel="noreferrer"
                       >

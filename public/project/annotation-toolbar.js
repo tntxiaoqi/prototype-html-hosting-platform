@@ -16,6 +16,11 @@
   const preferences = readPreferences();
   const scope = source.dataset.prototypeAnnotationScope;
   const defaultVersion = source.dataset.prototypeVersion;
+  const teamApi = source.dataset.prototypeTeamApi;
+  const reviewPath = source.dataset.prototypeReviewPath;
+  const previewFrame = teamApi && document.getElementById("prototype-team-preview");
+  const frameUrl = previewFrame ? new URL(previewFrame.src) : null;
+  const channel = "prototype-team-review";
   const assetUrl = new URL("annotation-toolbar.css", source.src);
   const host = document.createElement(hostName);
   const shadow = host.attachShadow({ mode: "open" });
@@ -45,7 +50,10 @@
     ' <label for="annotation-note">修改意见</label>',
     ' <textarea id="annotation-note" maxlength="2000" placeholder="例如：提交后禁用按钮，防止重复提交"></textarea>',
     ' <div class="image-actions" hidden><label class="file-label">添加图片<input type="file" accept="image/png,image/jpeg,image/webp"></label><button type="button" data-action="capture">截取当前标签页</button></div>',
-    ' <div class="image-preview" hidden><img alt="标注图片预览"><div class="actions"><button type="button" data-action="copy-image">复制图片</button><button type="button" data-action="save-image">下载图片</button><button type="button" data-action="remove-image">移除图片</button></div></div>',
+    ' <div class="image-preview" hidden>',
+    '  <button class="image-thumbnail" type="button" aria-label="放大查看标注图片" aria-haspopup="dialog" title="放大查看标注图片"><img alt="标注图片预览"></button>',
+    '  <div class="actions"><button type="button" data-action="copy-image">复制图片</button><button type="button" data-action="save-image">下载图片</button><button type="button" data-action="remove-image">移除图片</button></div>',
+    ' </div>',
     ' <div class="actions"><button type="button" data-action="delete" hidden>删除</button><button type="button" data-action="cancel">取消</button><button type="button" data-action="copy">复制</button><button type="button" class="primary" data-action="save">添加</button></div>',
     '</section>',
     '<section class="popover list-panel" aria-label="本页标注列表" hidden><div class="heading"><h2>本页标注</h2></div><ul></ul></section>',
@@ -57,6 +65,15 @@
     ' <p id="annotation-clear-message" role="status"></p>',
     ' <div class="actions"><button type="button" data-action="cancel-clear">取消</button><button type="button" class="destructive" data-action="confirm-clear" disabled>清空</button></div>',
     '</section>',
+    '<dialog class="image-viewer" aria-label="标注图片大图">',
+    ' <div class="image-viewer-panel">',
+    '  <div class="image-viewer-actions">',
+    '   <button type="button" data-action="toggle-image-size">原始大小</button>',
+    '   <button class="icon" type="button" data-icon="close" aria-label="关闭大图" title="关闭大图" autofocus></button>',
+    '  </div>',
+    '  <div class="image-viewer-viewport" role="region" aria-label="图片查看区域" tabindex="-1"><img alt="标注图片"></div>',
+    ' </div>',
+    '</dialog>',
     '<div class="status" role="status" hidden></div>',
     '<div class="undo-toasts"></div>',
   ].join("\n");
@@ -110,7 +127,12 @@
   const titleInput = editor.querySelector("#annotation-title");
   const imageActions = editor.querySelector(".image-actions");
   const imagePreview = editor.querySelector(".image-preview");
-  const imageElement = imagePreview.querySelector("img");
+  const imageThumbnail = imagePreview.querySelector(".image-thumbnail");
+  const imageElement = imageThumbnail.querySelector("img");
+  const imageViewer = shadow.querySelector(".image-viewer");
+  const imageViewport = imageViewer.querySelector(".image-viewer-viewport");
+  const fullImage = imageViewport.querySelector("img");
+  const imageSizeButton = imageViewer.querySelector('[data-action="toggle-image-size"]');
   const annotations = [];
   const bindings = new Map();
   let minimized = false;
@@ -137,6 +159,71 @@
   let paintId = 0;
   let messageTimer = 0;
   let swallowedClick = null;
+  let remotePages = [];
+  let remotePins = new Map();
+
+  function syncPreview() {
+    if (!frameUrl) return;
+    const targets = [...annotations, ...(pending && !pending.pin && pending.anchor ? [pending] : [])];
+    previewFrame.contentWindow?.postMessage({
+      channel, root: frameUrl.pathname, type: "sync", expanded, selection: expanded && selecting &&
+        !pending && clearPanel.hidden ? "select" : null,
+      anchors: targets.filter((target) => target.anchor).map((target) => ({
+        id: target.id, anchor: target.anchor, original: Number(defaultVersion) === target.detail.version,
+      })),
+    }, frameUrl.origin);
+  }
+
+  function remoteRect(rect) {
+    return rect && [rect.left, rect.top, rect.width, rect.height].every(Number.isFinite) &&
+      rect.left >= 0 && rect.top >= 0 && rect.width > 0 && rect.height > 0 ? rect : null;
+  }
+
+  function remoteTarget(anchor, version) {
+    return {
+      anchor, detail: {
+        version, path: anchor.page || "/", page: anchor.page, frame: anchor.frame,
+        selector: anchor.selector, text: anchor.label, tag: anchor.tag, id: anchor.id,
+        testId: anchor.testId, context: anchor.context,
+      },
+      region: anchor.kind === "area" ? { left: anchor.x, top: anchor.y, width: anchor.width, height: anchor.height } : undefined,
+      viewportOnly: anchor.kind === "viewport",
+    };
+  }
+
+  if (frameUrl) {
+    previewFrame.addEventListener("load", () => {
+      remotePages = [];
+      remotePins.clear();
+      syncPreview();
+      schedulePaint();
+    });
+    window.addEventListener("message", (event) => {
+      if (event.origin !== frameUrl.origin || event.source !== previewFrame.contentWindow ||
+          event.data?.channel !== channel || event.data.root !== frameUrl.pathname) return;
+      const data = event.data;
+      if (data.type === "ready") syncPreview();
+      if (data.type === "pins" && Array.isArray(data.pins) && Array.isArray(data.pages)) {
+        remotePages = data.pages.filter((page) => typeof page?.page === "string" && typeof page?.frame === "string");
+        const ids = new Set(annotations.map(({ id }) => id));
+        if (pending?.id) ids.add(pending.id);
+        remotePins = new Map(data.pins.slice(0, ids.size).filter((pin) => ids.has(pin?.id) && remoteRect(pin)).map((pin) => [pin.id, pin]));
+        schedulePaint();
+      }
+      if (data.type === "selected" && expanded && selecting && !pending && clearPanel.hidden &&
+          ["element", "area"].includes(data.anchor?.kind) && typeof data.anchor.page === "string") {
+        const target = { ...remoteTarget(data.anchor, Number(defaultVersion)), id: crypto.randomUUID(), mode };
+        const rect = remoteRect(data.rect);
+        if (rect) remotePins.set(target.id, rect);
+        openEditor(target);
+      }
+      if (data.type === "shortcut" && data.key === "toggle") toggleToolbar();
+      if (data.type === "shortcut" && data.key === "escape") {
+        if (pending || !settings.hidden || !listPanel.hidden || !clearPanel.hidden) closePopover(true);
+        else if (expanded) setExpanded(false);
+      }
+    });
+  }
 
   function readPreferences() {
     const defaults = {
@@ -184,10 +271,17 @@
       row("图片模式颜色", colors("imageColor", "图片颜色")),
       row("文本模式输出详细度", help + levels),
       row("序号样式", shapes),
+      teamApi ? '<a class="original-preview">打开原始预览</a>' :
       '<label class="auto-clear"><span>用后自动清除</span><input type="checkbox" data-setting="autoClear"' +
         (preferences.autoClear ? " checked" : "") + '></label><p class="settings-hint">' +
         '成功复制全部、导出 Markdown 或下载或复制已保存的标注图片后清除对应标注。</p>',
     ].join("");
+    const original = settingsOptions.querySelector(".original-preview");
+    if (original) {
+      original.href = frameUrl.href;
+      original.target = "_blank";
+      original.rel = "noreferrer";
+    }
   }
 
   function savePreferences() {
@@ -237,6 +331,7 @@
     launcher.setAttribute("aria-label", label);
     launcher.title = label;
     setIcon(launcher, expanded ? "close" : "open");
+    syncPreview();
   }
 
   function setExpanded(value) {
@@ -250,8 +345,10 @@
     if (position) moveToolbar(position.x, position.y);
     if (expanded) {
       putOnTop();
-      bindDocument(document);
-      syncFrames();
+      if (!teamApi) {
+        bindDocument(document);
+        syncFrames();
+      }
       window.addEventListener("resize", onResize);
       void loadNotes();
       schedulePaint();
@@ -297,6 +394,12 @@
 
   function onKey(event) {
     if (event.defaultPrevented || event.isComposing) return;
+    if (event.key === "Escape" && imageViewer.open) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      closeImageViewer();
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "m" &&
         (!isEditable(event.composedPath()[0]) || event.composedPath().includes(host))) {
       event.preventDefault();
@@ -436,6 +539,7 @@
 
   function targetRect(target) {
     if (target.viewportOnly) return null;
+    if (teamApi) return remotePins.get(target.id) ?? null;
     const doc = targetDocument(target);
     if (!doc) return null;
     if (!target.region) {
@@ -601,7 +705,97 @@
     });
   }
 
+  async function requestTeam(suffix, options) {
+    const response = await fetch(teamApi + suffix, { ...options, cache: "no-store" });
+    if (!response.ok) {
+      const error = await response.json().catch(() => null);
+      throw new Error(error?.message ?? "暂时无法读取团队标注");
+    }
+    return response.status === 204 ? null : response.json();
+  }
+
+  function teamRecord(note) {
+    return { ...note, ...remoteTarget(note.anchor, note.version) };
+  }
+
+  function loadTeamNotes() {
+    if (loading) return loading;
+    loading = requestTeam("?version=" + defaultVersion).then(({ annotations: notes }) => {
+      const existing = new Map(annotations.map((note) => [note.id, note]));
+      removeAnnotations(new Set(annotations.filter(({ id }) => !notes.some((note) => note.id === id)).map(({ id }) => id)));
+      for (const note of notes) {
+        const previous = existing.get(note.id);
+        if (!previous) {
+          addPin(teamRecord(note));
+        } else if (previous !== pending) {
+          const image = previous.imageUrl === note.imageUrl ? previous.image : null;
+          Object.assign(previous, teamRecord(note), { image });
+        }
+        nextNumber = Math.max(nextNumber, note.number + 1);
+      }
+      if (!listPanel.hidden) renderList();
+      syncPreview();
+      schedulePaint();
+    }).catch((error) => announce(error.message)).finally(() => { loading = undefined; });
+    return loading;
+  }
+
+  async function loadTeamImage(target) {
+    const imageUrl = target.imageUrl;
+    target.loadingImage = true;
+    editor.querySelector('[data-action="save"]').disabled = true;
+    try {
+      const response = await fetch(imageUrl, { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      const image = await response.blob();
+      if (target.imageUrl === imageUrl) {
+        target.image = image;
+        if (pending === target && !draftImage) setDraftImage(image);
+      }
+    } catch {
+      if (pending === target) announce("无法加载标注图片，请重新打开标注");
+    } finally {
+      target.loadingImage = false;
+      if (pending === target) editor.querySelector('[data-action="save"]').disabled = false;
+    }
+  }
+
+  async function saveTeamNote(target, { title, text, image }) {
+    if (loading) await loading;
+    const data = new FormData();
+    data.set("annotation", JSON.stringify({
+      id: target.id, title, text, mode: target.mode, version: target.detail.version, anchor: target.anchor,
+      revision: target.revision, removeImage: Boolean(target.image && !image),
+    }));
+    if (image && image !== target.image) data.set("image", image, "标注图片");
+    const { annotation } = await requestTeam(target.pin ? "/" + target.id : "", {
+      method: target.pin ? "PATCH" : "POST", body: data,
+    });
+    Object.assign(target, teamRecord(annotation), { image });
+    if (!target.pin) addPin(target);
+    nextNumber = Math.max(nextNumber, target.number + 1);
+    syncPreview();
+  }
+
+  async function deleteTeamNotes(ids, bulk) {
+    if (loading) await loading;
+    const notes = annotations.filter((note) => note.canEdit && ids.includes(note.id));
+    const results = await Promise.allSettled(notes.map((note) => requestTeam("/" + note.id, { method: "DELETE" })));
+    const removed = notes.filter((_, index) => results[index].status === "fulfilled");
+    removeAnnotations(new Set(removed.map(({ id }) => id)));
+    syncPreview();
+    if (removed.length) showUndoNotice(bulk ? "已清空本页标注" : "已删除标注", removed);
+    if (removed.length !== notes.length) announce("部分标注删除失败，请重试");
+  }
+
+  function viewportTarget() {
+    if (!teamApi) return { doc: document, detail: snapshot(document, null), mode: "image", viewportOnly: true };
+    const anchor = { kind: "viewport", ...(remotePages[0] ?? { page: "", frame: "" }) };
+    return { ...remoteTarget(anchor, Number(defaultVersion)), id: crypto.randomUUID(), mode: "image" };
+  }
+
   function loadNotes() {
+    if (teamApi) return loadTeamNotes();
     if (loaded) return Promise.resolve();
     if (loading) return loading;
     loading = databaseAction("readonly", (notes) => notes.index("scope").getAll(scope))
@@ -625,9 +819,11 @@
     pin.type = "button";
     pin.className = "pin";
     pin.dataset.mode = annotation.mode;
+    if (teamApi) pin.dataset.owner = annotation.canEdit ? "self" : "teammate";
     pin.hidden = true;
     pin.textContent = String(annotation.number);
     pin.setAttribute("aria-label", "标注 " + annotation.number);
+    if (teamApi) pin.title = annotation.authorName + " · V" + annotation.detail.version;
     pin.addEventListener("click", () => openEditor(annotation));
     annotation.pin = pin;
     annotations.push(annotation);
@@ -635,6 +831,7 @@
   }
 
   function pageNotes(entries = versionNotes()) {
+    if (teamApi) return entries.filter(({ detail }) => remotePages.some(({ page, frame }) => page === detail.page && frame === detail.frame));
     const pages = new Set([...bindings.keys()].filter((doc) => doc.defaultView).map(pageKey));
     return entries.filter((item) => pages.has(item.detail.page));
   }
@@ -697,6 +894,7 @@
     clearLookup = undefined;
     clearIds = [];
     if (restoreFocus) previousFocus.focus({ preventScroll: true });
+    syncPreview();
     schedulePaint();
   }
 
@@ -704,6 +902,7 @@
     closePopover();
     pending = target;
     const isImage = target.mode === "image";
+    const readonly = Boolean(teamApi && target.canEdit === false);
     editorTitle.textContent = (isImage ? "图片标注" : target.region ? "区域标注" : "文本标注") + " #" + (target.number ?? nextNumber);
     titleInput.hidden = !isImage;
     editor.querySelector(".image-title").hidden = !isImage;
@@ -711,27 +910,51 @@
     camera.hidden = true;
     titleInput.value = target.title ?? "";
     noteInput.value = target.text ?? "";
+    editor.querySelector(".annotation-author")?.remove();
+    if (teamApi && target.authorName) {
+      const author = document.createElement("p");
+      author.className = "annotation-author";
+      author.textContent = target.authorName + " · 来源版本 V" + target.detail.version;
+      editorTitle.parentElement.after(author);
+    }
+    editor.dataset.owner = readonly ? "teammate" : "self";
+    titleInput.readOnly = readonly;
+    noteInput.readOnly = readonly;
+    if (readonly) imageActions.hidden = true;
     setDraftImage(target.image ?? null);
     editor.querySelector('[data-action="save"]').textContent = target.pin ? "保存" : "添加";
-    editor.querySelector('[data-action="delete"]').hidden = !target.pin;
+    editor.querySelector('[data-action="save"]').disabled = Boolean(target.loadingImage);
+    editor.querySelector('[data-action="save"]').hidden = readonly;
+    editor.querySelector('[data-action="delete"]').hidden = !target.pin || readonly;
+    editor.querySelector('[data-action="remove-image"]').hidden = readonly;
     editor.hidden = false;
     popoverPosition(editor, targetRect(target));
     (isImage ? titleInput : noteInput).focus({ preventScroll: true });
+    if (teamApi && target.imageUrl && !target.image && !target.loadingImage) {
+      void loadTeamImage(target);
+    }
+    syncPreview();
     schedulePaint();
   }
 
   async function saveNote() {
-    if (saving || captureRunning || !pending) return;
+    if (saving || captureRunning || !pending || pending.canEdit === false || pending.loadingImage) return;
     const target = pending;
     const text = noteInput.value.trim();
     const title = target.mode === "image" ? titleInput.value.trim() : "";
     const image = draftImage;
-    if (!(text || title || image)) {
+    if (!(text || title || image || (teamApi && target.imageUrl && !target.image))) {
       (target.mode === "image" ? titleInput : noteInput).focus({ preventScroll: true });
       return announce(target.mode === "image" ? "请填写标题或添加图片" : "请填写修改意见");
     }
     saving = true;
     try {
+      if (teamApi) {
+        await saveTeamNote(target, { text, title, image });
+        if (pending === target) closePopover(true);
+        announce("已保存团队标注");
+        return;
+      }
       await loadNotes();
       const record = {
         id: target.id ?? crypto.randomUUID(),
@@ -761,8 +984,8 @@
       }
       if (pending === target) closePopover(true);
       announce("已保存在此浏览器");
-    } catch {
-      announce("保存失败，内容仍在编辑框，可复制后重试");
+    } catch (error) {
+      announce(teamApi ? (error.message + "，内容已保留") : "保存失败，内容仍在编辑框，可复制后重试");
     } finally {
       saving = false;
     }
@@ -774,6 +997,10 @@
     if (bulk) closePopover(true);
     const removed = [];
     try {
+      if (teamApi) {
+        await deleteTeamNotes(ids, bulk);
+        return;
+      }
       await databaseAction("readwrite", (notes) => {
         let request;
         for (const id of ids) {
@@ -814,6 +1041,16 @@
   }
 
   async function restoreNotes(records) {
+    if (teamApi) {
+      for (const record of records) {
+        const { annotation } = await requestTeam("/" + record.id + "/restore", { method: "POST" });
+        if (!annotations.some(({ id }) => id === record.id)) addPin(teamRecord(annotation));
+      }
+      syncPreview();
+      if (!listPanel.hidden) renderList();
+      schedulePaint();
+      return;
+    }
     const restored = [];
     await databaseAction("readwrite", (notes) => {
       const request = notes.index("scope").getAll(scope);
@@ -853,7 +1090,8 @@
     clearPanel.hidden = false;
     popoverPosition(clearPanel);
     clearCancel.focus({ preventScroll: true });
-    const lookup = databaseAction("readonly", (notes) => notes.index("scope").getAll(scope));
+    const lookup = teamApi ? loadTeamNotes().then(() => annotations.filter((note) => note.canEdit))
+      : databaseAction("readonly", (notes) => notes.index("scope").getAll(scope));
     clearLookup = lookup;
     try {
       const records = await lookup;
@@ -870,7 +1108,7 @@
     } catch {
       if (clearLookup !== lookup) return;
       closePopover(true);
-      announce("无法读取本机已保存的标注");
+      announce(teamApi ? "无法读取团队标注" : "无法读取本机已保存的标注");
     }
   }
 
@@ -900,10 +1138,12 @@
       const button = document.createElement("button");
       button.type = "button";
       button.className = "list-entry";
+      if (teamApi) button.dataset.owner = annotation.canEdit ? "self" : "teammate";
       const hint = !current.has(annotation) ? " · " + (annotation.detail.page || "原型首页") :
         !annotation.viewportOnly && !targetRect(annotation) ? " · " + "待重新定位" : "";
       button.textContent = "#" + annotation.number + " " +
-        (annotation.title || annotation.text || "图片标注") + hint;
+        (annotation.title || annotation.text || "图片标注") + hint +
+        (teamApi ? " · " + annotation.authorName + " · V" + annotation.detail.version : "");
       button.addEventListener("click", () => openEditor(annotation));
       const remove = document.createElement("button");
       remove.type = "button";
@@ -912,7 +1152,15 @@
       remove.setAttribute("aria-label", remove.title);
       setIcon(remove, "trash");
       remove.addEventListener("click", () => deleteNotes([annotation.id]));
-      item.append(button, remove);
+      item.append(button);
+      if (!teamApi || annotation.canEdit) item.append(remove);
+      if (teamApi && annotation.detail.version !== Number(defaultVersion)) {
+        const original = document.createElement("a");
+        original.className = "annotation-version";
+        original.href = reviewPath + "?version=" + annotation.detail.version;
+        original.textContent = "查看原版 V" + annotation.detail.version;
+        item.append(original);
+      }
       list.append(item);
     }
     if (!listPanel.hidden) popoverPosition(listPanel);
@@ -946,6 +1194,7 @@
       const heading = "## " + (entry.number ? "#" + entry.number + " " : "") +
         (entry.title || region ? "区域标注" : "元素标注");
       const lines = [heading, "- 定位：" + location];
+      if (teamApi) lines.push("- 作者：" + entry.authorName, "- 来源版本：V" + detail.version);
       if (preferences.detail !== "compact" || entry.mode === "image") {
         lines.push("- 页面：" + detail.path, "- 版本：V" + detail.version);
       }
@@ -963,6 +1212,7 @@
   }
 
   async function clearUsed(entries) {
+    if (teamApi) return;
     const saved = entries.filter((entry) => entry.id);
     if (!preferences.autoClear || !saved.length) return;
     try {
@@ -1005,7 +1255,20 @@
     setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
+  function setOriginalImageSize(original) {
+    imageViewport.classList.toggle("original-size", original);
+    imageViewport.tabIndex = original ? 0 : -1;
+    imageSizeButton.textContent = original ? "适应窗口" : "原始大小";
+  }
+
+  function closeImageViewer() {
+    if (!imageViewer.open) return;
+    imageViewer.close();
+    fullImage.removeAttribute("src");
+  }
+
   function setDraftImage(blob) {
+    closeImageViewer();
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     draftImage = blob;
     previewUrl = blob ? URL.createObjectURL(blob) : undefined;
@@ -1054,7 +1317,7 @@
   async function snapshotTab(openAfterCapture = false) {
     if (captureRunning || saving) return;
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      if (openAfterCapture) openEditor({ doc: document, detail: snapshot(document, null), mode: "image", viewportOnly: true });
+      if (openAfterCapture) openEditor(viewportTarget());
       return announce("此浏览器无法截取标签页，请粘贴或添加图片");
     }
     captureRunning = true;
@@ -1107,7 +1370,7 @@
       canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
       const blob = await canvasBlob(canvas);
       if (!expanded || pending !== target) return;
-      if (openAfterCapture) openEditor({ doc: document, detail: snapshot(document, null), mode: "image", viewportOnly: true });
+      if (openAfterCapture) openEditor(viewportTarget());
       setDraftImage(blob);
       announce("已截取当前标签页");
     } catch (error) {
@@ -1272,6 +1535,24 @@
   imageElement.addEventListener("load", () => {
     if (!editor.hidden) popoverPosition(editor, pending && targetRect(pending));
   });
+  imageThumbnail.addEventListener("click", () => {
+    if (!previewUrl || imageViewer.open) return;
+    setOriginalImageSize(false);
+    fullImage.src = previewUrl;
+    imageThumbnail.focus({ preventScroll: true });
+    imageViewer.showModal();
+  });
+  imageSizeButton.addEventListener("click", () => {
+    setOriginalImageSize(!imageViewport.classList.contains("original-size"));
+  });
+  imageViewer.querySelector('[data-icon="close"]').addEventListener("click", closeImageViewer);
+  imageViewer.addEventListener("click", (event) => {
+    if (event.target === imageViewer) closeImageViewer();
+  });
+  imageViewer.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeImageViewer();
+  });
   editor.querySelector('[data-action="capture"]').addEventListener("click", () => { void snapshotTab(); });
   editor.querySelector('[data-action="copy-image"]').addEventListener("click", copyImage);
   editor.querySelector('[data-action="save-image"]').addEventListener("click", () => {
@@ -1285,7 +1566,7 @@
     event.target.value = "";
   });
   editor.addEventListener("paste", (event) => {
-    if (pending?.mode !== "image") return;
+    if (pending?.mode !== "image" || pending.canEdit === false) return;
     const image = [...(event.clipboardData?.files ?? [])].find((file) => file.type.startsWith("image/"));
     if (image) {
       event.preventDefault();
@@ -1299,6 +1580,7 @@
   });
 
   host.hidden = true;
+  if (teamApi) window.addEventListener("focus", () => { if (expanded && !saving) void loadTeamNotes(); });
   style.addEventListener("load", () => {
     applyPreferences();
     if (position) moveToolbar(position.x, position.y);

@@ -164,7 +164,7 @@ export function ProjectVersionHistoryPage({ projectId, workspace, initialVersion
                         <span id={`version-${item.version}-details`} className={styles.versionDetails}><time dateTime={item.uploadedAt}>{dateFormatter.format(new Date(item.uploadedAt))}</time> · {item.uploadedBy}</span>
                         <span id={`version-${item.version}-status`} className={styles.versionDetails}>{statuses[item.status]}</span>
                       </button>
-                      <a className={`ui-button ui-button-sm ${styles.preview}`} href={item.viewerUrl} target="_blank" rel="noreferrer" title={`预览 V${item.version}（在新标签页打开）`} aria-label={`预览 V${item.version}`}>
+                      <a className={`ui-button ui-button-sm ${styles.preview}`} href={item.reviewUrl ?? item.viewerUrl} target="_blank" rel="noreferrer" title={`预览 V${item.version}（在新标签页打开）`} aria-label={`预览 V${item.version}`}>
                         <ExternalLink size={14} aria-hidden="true" />预览
                       </a>
                     </li>)}

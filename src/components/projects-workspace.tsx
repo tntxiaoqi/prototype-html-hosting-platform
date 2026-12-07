@@ -37,7 +37,7 @@ import {
   type PrototypeUploadSelection,
 } from "@/components/prototype-upload-picker";
 import { copyText } from "@/lib/client-clipboard";
-import { withBasePath } from "@/lib/app-path";
+import { projectReviewPath, withBasePath } from "@/lib/app-path";
 import { toDatetimeLocalValue } from "@/lib/datetime-local";
 import { formatShareDetails } from "@/lib/share-details";
 import { collectProjectTags } from "@/lib/project-tags";
@@ -95,6 +95,7 @@ export function ProjectsWorkspace({
   departments,
   ownerDepartmentId,
   demoUrl,
+  teamReview,
   storageBytes,
   storageLimitBytes,
 }: {
@@ -104,6 +105,7 @@ export function ProjectsWorkspace({
   departments: Department[];
   ownerDepartmentId: string;
   demoUrl: string;
+  teamReview: boolean;
   storageBytes: number;
   storageLimitBytes: number;
 }) {
@@ -457,7 +459,9 @@ export function ProjectsWorkspace({
     }
   }
 
-  const projectUrl = (project: PrototypeProject) => `${demoUrl}/project/${project.publicCode}/`;
+  const projectUrl = (project: PrototypeProject) => teamReview
+    ? withBasePath(projectReviewPath(project.id))
+    : `${demoUrl}/project/${project.publicCode}/`;
   const shareUrl = (project: PrototypeProject) => `${demoUrl}/share/${project.shareCode}/`;
   const downloadUrl = (project: PrototypeProject) => withBasePath(`/api/projects/${project.id}/download`);
   const usagePercent = Math.min(100, (storageBytes / storageLimitBytes) * 100);
@@ -590,14 +594,14 @@ export function ProjectsWorkspace({
             <h1>我的原型</h1>
           </div>
           <div className="projects-toolbar-actions">
-            <button className="ui-button mobile-context-trigger" type="button" aria-controls="project-group-panel" aria-expanded={mobileGroupsOpen} onClick={() => setMobileGroupsOpen(true)}><PanelLeft size={16} />分组</button>
-            <label className="search-box"><input className="ui-input" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="搜索原型名称" /><Search size={15} /></label>
+            <label className="search-box"><input className="ui-input" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} aria-label="搜索原型名称" placeholder="搜索原型名称" /><Search size={15} aria-hidden="true" /></label>
+            <button className="ui-button mobile-context-trigger" type="button" title="分组" aria-label="分组" aria-controls="project-group-panel" aria-expanded={mobileGroupsOpen} onClick={() => setMobileGroupsOpen(true)}><PanelLeft size={16} aria-hidden="true" /></button>
             <ProjectTagFilter options={tags} selected={activeTags} onChange={(next) => { setSelectedTags(next); setPage(1); }} />
             <span className="view-segment" aria-label="视图切换">
               <button className={view === "card" ? "is-active" : ""} type="button" title="卡片视图" onClick={() => { setView("card"); setPage(1); }}><Grid2X2 size={16} /></button>
               <button className={view === "list" ? "is-active" : ""} type="button" title="列表视图" onClick={() => { setView("list"); setPage(1); }}><List size={16} /></button>
             </span>
-            <button className="ui-button ui-button-primary" type="button" onClick={() => openUpload()}><Plus size={16} />上传原型</button>
+            <button className="ui-button ui-button-primary project-upload-trigger" type="button" title="上传原型" aria-label="上传原型" onClick={() => openUpload()}><Plus size={16} aria-hidden="true" /><span>上传原型</span></button>
           </div>
         </header>
 

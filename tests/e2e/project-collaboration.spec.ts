@@ -58,10 +58,10 @@ test("协作部门可查看同一原型，标签匹配原型自身且取交集",
   await expect(page.locator(".prototype-card")).toHaveCount(1);
   await expect(target.getByRole("link", { name: "文档" })).toBeVisible();
   const actions = target.getByRole("group", { name: "原型操作" });
-  await expect(actions.getByText("复制 ID", { exact: true })).toBeVisible();
-  await expect(actions.getByText("删除", { exact: true })).toBeVisible();
+  await expect(actions.getByRole("button", { name: "复制原型 ID", exact: true })).toBeVisible();
+  await expect(actions.getByRole("button", { name: /^删除原型/ })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect(actions.getByText("编辑", { exact: true })).toBeVisible();
+  await expect(actions.getByRole("button", { name: "编辑", exact: true })).toBeVisible();
   expect(await actions.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBeTruthy();
 
   const collaborator = await browser.newPage();

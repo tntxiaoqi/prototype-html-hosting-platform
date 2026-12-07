@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import type { PoolClient } from "pg";
 import { z } from "zod";
-import { urlUnderBase } from "@/lib/app-path";
+import { projectReviewPath, urlUnderBase, withBasePath } from "@/lib/app-path";
 import { getCurrentUser } from "@/lib/auth";
 import { getProjectById } from "@/lib/data";
 import { query, withTransaction } from "@/lib/db";
@@ -9,6 +10,7 @@ import type { AiProvider } from "@/lib/ai-assistant-providers";
 import { demoStore } from "@/lib/demo-store";
 import { env, isDemoMode } from "@/lib/env";
 import { canManageProject, canViewProject } from "@/lib/project-permission";
+import { teamReviewEnabled } from "@/lib/project-review";
 import type { PrototypeProject } from "@/lib/types";
 import type { ProjectVersionHistory, VersionAnalysisStatus, VersionReport } from "@/lib/version-history-types";
 
@@ -33,7 +35,7 @@ export async function authorizeVersionHistory(id: string, manage = false) {
   }
   const canManage = await canManageProject(actor, project);
   if (manage && !canManage) return { response: errorResponse("无权管理此原型", 403) };
-  return { project, canManage, actorId: actor.id };
+  return { project, canManage, actorId: actor.id, actorRole: actor.role };
 }
 
 export function errorResponse(message: string, status: number) {
@@ -53,12 +55,13 @@ export async function loadVersionHistory(
   } = {},
 ): Promise<ProjectVersionHistory | null> {
   const viewerUrl = (version: number) => urlUnderBase(env.demoUrl, versionViewerPath(project.id, version));
+  const reviewUrl = (version: number) => teamReviewEnabled() ? withBasePath(projectReviewPath(project.id, version)) : undefined;
   if (isDemoMode) {
     const versions = [demoCurrentVersion(project), ...[...(demoStore.archivedVersions.get(project.id) ?? [])].reverse()];
     return {
       projectName: project.name, canManage, analysisEnabled: false, analysisAvailable: false, analysisProvider: null,
       versions: versions.filter((entry) => version === null || entry.version === version).map(({ version, uploadedAt, uploadedBy }) => ({
-        version, uploadedAt, uploadedBy, viewerUrl: viewerUrl(version),
+        version, uploadedAt, uploadedBy, viewerUrl: viewerUrl(version), reviewUrl: reviewUrl(version),
         status: version === 1 ? "initial" : "disabled", report: null, error: null,
       })),
     };
@@ -98,6 +101,7 @@ export async function loadVersionHistory(
       uploadedAt: row.uploaded_at.toISOString(),
       uploadedBy: row.uploaded_by,
       viewerUrl: viewerUrl(row.version),
+      reviewUrl: reviewUrl(row.version),
       status: !analysisAvailable && (row.status === "queued" || row.status === "running") ? "unconfigured" : row.status,
       report: row.report,
       error: row.error,
@@ -151,18 +155,17 @@ export async function retryVersionAnalysis(project: PrototypeProject, version: n
   });
 }
 
-export async function getVersionProject(project: PrototypeProject, version: number) {
+export async function getVersionProject(project: PrototypeProject, version: number, client?: PoolClient) {
   if (isDemoMode) {
     if (demoCurrentVersion(project).version === version) return project;
     return demoStore.archivedVersions.get(project.id)?.find((item) => item.version === version)?.project ?? null;
   }
-  const result = await query<{ html_path: string }>(
-    `select p.html_path from projects p
+  const statement = `select p.html_path from projects p
        where p.id = $1 and p.current_version = $2 and p.department_id = $3 and p.deleted_at is null
      union all
      select a.html_path from project_version_archives a join projects p on p.id = a.project_id
-       where p.id = $1 and a.version = $2 and p.department_id = $3 and p.deleted_at is null`,
-    [project.id, version, project.departmentId],
-  );
+       where p.id = $1 and a.version = $2 and p.department_id = $3 and p.deleted_at is null`;
+  const parameters = [project.id, version, project.departmentId];
+  const result = await (client ? client.query<{ html_path: string }>(statement, parameters) : query<{ html_path: string }>(statement, parameters));
   return result.rows[0] ? { ...project, htmlPath: result.rows[0].html_path } : null;
 }

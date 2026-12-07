@@ -439,6 +439,7 @@ export function OrganizationManager({
                 <th>角色</th>
                 <th>状态</th>
                 <th>密码状态</th>
+                <th>钉钉绑定</th>
                 <th>存储用量 / 阈值</th>
                 <th>注册时间</th>
                 <th>操作</th>
@@ -476,6 +477,11 @@ export function OrganizationManager({
                     ) : (
                       "正常"
                     )}
+                  </td>
+                  <td>
+                    <span className={user.dingTalkBound ? "status-tag status-tag-success" : "status-tag"}>
+                      {user.dingTalkBound ? "已绑定" : "未绑定"}
+                    </span>
                   </td>
                   <td>
                     {((user.storageUsedBytes ?? 0) / 1024 / 1024).toFixed(1)}MB / {(

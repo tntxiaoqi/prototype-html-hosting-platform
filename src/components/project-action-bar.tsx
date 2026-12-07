@@ -27,20 +27,30 @@ export function ProjectActionBar({ projectId, name, follows, management, fromDep
     <div className="project-action-bar" role="group" aria-label="原型操作">
       <div className="project-action-row">
         {management && <>
-          <button type="button" title="编辑" onClick={management.edit}><Edit3 aria-hidden="true" />编辑</button>
-          <button type="button" title="更新" onClick={management.update}><RefreshCw aria-hidden="true" />更新</button>
+          <button type="button" title="编辑" aria-label="编辑" onClick={management.edit}>
+            <Edit3 aria-hidden="true" /><span className="action-label">编辑</span>
+          </button>
+          <button type="button" title="更新" aria-label="更新" onClick={management.update}>
+            <RefreshCw aria-hidden="true" /><span className="action-label">更新</span>
+          </button>
         </>}
         <ProjectDocumentsLink projectId={projectId} fromDepartment={fromDepartment} />
         <ProjectVersionHistoryLink projectId={projectId} workspace={fromDepartment ? "/admin/projects" : "/projects"} />
         <ProjectFollowButton projectId={projectId} state={follows} />
       </div>
       {management && <div className="project-action-row project-action-row-secondary">
-        <button type="button" title="公开" onClick={management.publish}><Eye aria-hidden="true" />公开</button>
-        <button type="button" title="分享" onClick={management.share}><Share2 aria-hidden="true" />分享</button>
-        <button type="button" title="下载原型" aria-label="下载原型" onClick={management.download}><Download aria-hidden="true" />下载</button>
+        <button type="button" title="公开" aria-label="公开" onClick={management.publish}>
+          <Eye aria-hidden="true" /><span className="action-label">公开</span>
+        </button>
+        <button type="button" title="分享" aria-label="分享" onClick={management.share}>
+          <Share2 aria-hidden="true" /><span className="action-label">分享</span>
+        </button>
+        <button type="button" title="下载原型" aria-label="下载原型" onClick={management.download}>
+          <Download aria-hidden="true" /><span className="action-label">下载</span>
+        </button>
         <CopyProjectIdButton projectId={projectId} onMessage={management.message} />
         <button className="danger" type="button" title="删除" aria-label={`删除原型 ${name}`} onClick={management.remove}>
-          <Trash2 aria-hidden="true" />删除
+          <Trash2 aria-hidden="true" /><span className="action-label">删除</span>
         </button>
       </div>}
     </div>
