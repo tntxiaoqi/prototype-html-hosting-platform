@@ -78,7 +78,7 @@ export async function POST(request: Request) {
 
   const result = await query<{
     id: string;
-    password_hash: string;
+    password_hash: string | null;
     status: "active" | "disabled";
     must_change_password: boolean;
     temp_password_expires_at: string | null;
@@ -101,7 +101,7 @@ export async function POST(request: Request) {
   if (Number(recentFailures.rows[0]?.failures ?? 0) >= 10) {
     return NextResponse.json({ message: "登录失败次数过多，请 15 分钟后再试" }, { status: 429 });
   }
-  const passwordValid = user ? await compare(parsed.data.password, user.password_hash) : false;
+  const passwordValid = user?.password_hash ? await compare(parsed.data.password, user.password_hash) : false;
   const tempExpired = Boolean(
     user?.temp_password_expires_at &&
       new Date(user.temp_password_expires_at).getTime() <= Date.now(),

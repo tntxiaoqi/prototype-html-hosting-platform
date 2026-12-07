@@ -11,8 +11,8 @@ export async function POST(request: NextRequest) {
   if (isDemoMode) return dingTalkRedirect(request, "/profile", "unavailable");
 
   try {
-    await unbindDingTalkIdentity(identity.userId);
-    return setDingTalkStateCookie(dingTalkRedirect(request, "/profile", "unbound"), "", true);
+    const removed = await unbindDingTalkIdentity(identity.userId);
+    return setDingTalkStateCookie(dingTalkRedirect(request, "/profile", removed ? "unbound" : "password_required"), "", true);
   } catch {
     return dingTalkRedirect(request, "/profile", "failed");
   }

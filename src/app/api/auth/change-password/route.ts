@@ -47,11 +47,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ next: withBasePath("/projects") });
   }
 
-  const current = await query<{ password_hash: string }>(
+  const current = await query<{ password_hash: string | null }>(
     "select password_hash from users where id = $1",
     [user.id],
   );
-  if (!current.rows[0] || !(await compare(input.currentPassword, current.rows[0].password_hash))) {
+  const passwordHash = current.rows[0]?.password_hash;
+  if (!passwordHash || !(await compare(input.currentPassword, passwordHash))) {
     return NextResponse.json({ message: "当前密码不正确" }, { status: 400 });
   }
   const updated = await query<{ session_version: number }>(

@@ -6,7 +6,7 @@ import { loadDingTalkCredentials } from "@/lib/dingtalk-config";
 vi.mock("@/lib/dingtalk-config", () => ({ loadDingTalkCredentials: vi.fn() }));
 
 beforeEach(() => {
-  vi.mocked(loadDingTalkCredentials).mockResolvedValue({ clientId: "ding_app", clientSecret: "example_secret", agentId: "123456789" });
+  vi.mocked(loadDingTalkCredentials).mockResolvedValue({ clientId: "ding_app", clientSecret: "example_secret", agentId: "123456789", loginEnabled: false });
   vi.stubEnv("MANAGE_URL", "https://example.com/manage/");
   vi.stubEnv("SESSION_SIGNING_SECRET", "test_only_session_key_00000000000000000000");
 });
@@ -59,7 +59,16 @@ describe("钉钉接口", () => {
     expect(JSON.parse(String(request.mock.calls[3][1]?.body))).toEqual({ unionid: "my_unionid" });
   });
 
-  it.each([1, undefined])("拒绝联系人类型为 %s 的身份", async (contact_type) => {
+  it("接受钉钉文档中的字符串状态码和返回的手机号", async () => {
+    const request = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ accessToken: "user_access" }))
+      .mockResolvedValueOnce(Response.json({ nick: "小丁", unionId: "my_unionid", mobile: "13800000000" }))
+      .mockResolvedValueOnce(Response.json({ accessToken: "app_access", expireIn: 7200 }))
+      .mockResolvedValueOnce(Response.json({ errcode: "0", result: { contact_type: "0", userid: "internal_user" } }));
+    await expect(exchangeDingTalkIdentity("code", request)).resolves.toMatchObject({ mobile: "13800000000" });
+  });
+
+  it.each([1, "1", undefined])("拒绝联系人类型为 %s 的身份", async (contact_type) => {
     const request = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ accessToken: "user_access" }))
       .mockResolvedValueOnce(Response.json({ nick: "小丁", unionId: "my_unionid" }))

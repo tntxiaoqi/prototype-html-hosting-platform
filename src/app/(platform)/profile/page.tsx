@@ -66,9 +66,13 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
           {binding ? (
             <div className={styles.binding}>
               <span>已绑定 <strong>{binding.display_name}</strong></span>
-              <form method="post" action={withBasePath("/api/dingtalk/unbind")}>
-                <button className="ui-button ui-button-danger" type="submit">解除绑定</button>
-              </form>
+              {binding.can_unbind ? (
+                <form method="post" action={withBasePath("/api/dingtalk/unbind")}>
+                  <button className="ui-button ui-button-danger" type="submit">解除绑定</button>
+                </form>
+              ) : (
+                <span className={styles.message}>{dingTalkBindingMessages.password_required}</span>
+              )}
             </div>
           ) : available ? (
             <form method="post" action={withBasePath("/api/dingtalk/bind")}>

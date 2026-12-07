@@ -22,6 +22,7 @@ export default async function SystemSettingsPage({ searchParams }: {
           agentId={saved?.agentId ?? ""}
           secretSaved={Boolean(saved?.clientSecret)}
           callbackUrl={dingTalkCallbackUrl()?.href ?? ""}
+          loginEnabled={saved?.loginEnabled ?? false}
           demoMode={isDemoMode}
         />
       </PagePanel>

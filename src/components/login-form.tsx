@@ -2,10 +2,15 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { Eye, EyeOff, LogIn } from "lucide-react";
+import { Eye, EyeOff, LogIn, ScanLine } from "lucide-react";
 import { withBasePath } from "@/lib/app-path";
 
-export function LoginForm({ demoMode, returnTo }: { demoMode: boolean; returnTo?: string }) {
+export function LoginForm({ demoMode, returnTo, dingTalkEnabled, dingTalkError }: {
+  demoMode: boolean;
+  returnTo?: string;
+  dingTalkEnabled: boolean;
+  dingTalkError?: string;
+}) {
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -37,6 +42,7 @@ export function LoginForm({ demoMode, returnTo }: { demoMode: boolean; returnTo?
     <div className="auth-form-wrap">
       <h1 className="auth-form-title">欢迎回来</h1>
       <p className="auth-form-desc">登录后进入原型工作区</p>
+      {dingTalkError && <p className="field-error" role="alert">{dingTalkError}</p>}
       {demoMode ? (
         <div className="demo-account">
           <span>演示账号：admin</span>
@@ -77,6 +83,15 @@ export function LoginForm({ demoMode, returnTo }: { demoMode: boolean; returnTo?
           {loading ? "正在登录..." : "登录"}
         </button>
       </form>
+      {dingTalkEnabled && (
+        <form className="auth-form" method="post" action={withBasePath("/api/auth/dingtalk/start")}>
+          {returnTo && <input type="hidden" name="returnTo" value={returnTo} />}
+          <button className="ui-button auth-submit" type="submit">
+            <ScanLine size={16} aria-hidden="true" />
+            钉钉扫码登录
+          </button>
+        </form>
+      )}
       <div className="auth-switch">
         还没有账号？<Link href="/register">使用邀请码注册</Link>
       </div>

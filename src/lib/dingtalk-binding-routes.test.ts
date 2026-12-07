@@ -24,7 +24,7 @@ const session = `${SESSION_COOKIE}=signed-example-session`;
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(loadDingTalkCredentials).mockResolvedValue({ clientId: "ding_app", clientSecret: "example_secret", agentId: "123456789" });
+  vi.mocked(loadDingTalkCredentials).mockResolvedValue({ clientId: "ding_app", clientSecret: "example_secret", agentId: "123456789", loginEnabled: false });
   vi.stubEnv("MANAGE_URL", base);
   vi.stubEnv("SESSION_SIGNING_SECRET", "test_only_session_key_00000000000000000000");
   vi.mocked(getCurrentUser).mockResolvedValue(user);
@@ -105,8 +105,16 @@ describe("钉钉绑定路由", () => {
   });
 
   it("解绑只删除当前登录用户自己的绑定", async () => {
+    vi.mocked(query).mockResolvedValueOnce({ rows: [{ allowed: true }], rowCount: 1, command: "SELECT", fields: [], oid: 0 });
     const response = await unbind(bindingRequest("unbind"));
     expect(response.headers.get("location")).toBe(`${base}/profile?dingtalk=unbound`);
     expect(query).toHaveBeenCalledWith(expect.stringMatching(/delete from user_dingtalk_bindings where user_id = \$1/i), [userId]);
+  });
+
+  it("只有钉钉登录方式时不能解除绑定", async () => {
+    vi.mocked(query).mockResolvedValueOnce({ rows: [{ allowed: false }], rowCount: 1, command: "SELECT", fields: [], oid: 0 });
+    const response = await unbind(bindingRequest("unbind"));
+    expect(response.headers.get("location")).toBe(`${base}/profile?dingtalk=password_required`);
+    expect(query).toHaveBeenCalledWith(expect.stringMatching(/password_hash is not null/i), [userId]);
   });
 });

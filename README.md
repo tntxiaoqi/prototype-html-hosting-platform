@@ -185,6 +185,12 @@ docker compose -f deploy/compose.yml --profile standalone-proxy up -d --build
 
 在钉钉登录设置中登记页面显示的授权回调地址。配置个人身份读取权限 `Contact.User.Read`、按 UnionID 获取组织用户及发送工作通知的权限。发给用户的版本链接使用平台的 `MANAGE_URL`，该地址需能从用户的钉钉客户端访问。[用户授权说明](https://open.dingtalk.com/document/orgapp/tutorial-obtaining-user-personal-information) · [根据 UnionID 获取用户](https://open.dingtalk.com/document/orgapp-server/query-a-user-by-the-union-id) · [发送工作通知](https://open.dingtalk.com/document/orgapp/asynchronous-sending-of-enterprise-session-messages)
 
+## 钉钉扫码登录
+
+应用数据库迁移后，超级管理员可在「系统配置 → 钉钉配置」启用钉钉扫码登录。登录和个人中心绑定共用钉钉授权回调。请确认企业应用的可见范围及通讯录授权范围适用于自助开户的成员。首次扫码的成员可自行选择平台部门，并获得该部门的普通成员权限。
+
+已绑定用户扫码后直接登录。首次扫码的用户确认用户名和部门，提交时自动创建并绑定普通账号。手机号为选填资料。如需预填钉钉手机号，请在钉钉应用中配置个人手机号读取权限 `Contact.User.mobile`。已有平台账号的用户可先用原账号登录，再到个人中心绑定钉钉。[钉钉网页授权文档](https://open-dingtalk.github.io/developerpedia/docs/develop/permission/token/browser/get_user_app_token_browser/)
+
 ## 原型更新邮件
 
 在「个人资料 → 邮件通知」保存选填邮箱，再关注有权限查看的原型。发布新版后会收到带版本历史链接的邮件。清空邮箱或取消关注即可停止接收。

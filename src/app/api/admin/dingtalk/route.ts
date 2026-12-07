@@ -10,6 +10,7 @@ const schema = z.strictObject({
   clientId: z.string().trim().min(1).max(128).regex(/^[!-~]+$/),
   agentId: z.string().trim().regex(/^[1-9]\d{0,15}$/).refine((value) => Number.isSafeInteger(Number(value))),
   clientSecret: z.string().trim().min(1).max(512).regex(/^[!-~]+$/).optional(),
+  loginEnabled: z.boolean().optional(),
 });
 
 function respond(message: string, status = 200) {

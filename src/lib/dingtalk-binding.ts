@@ -19,6 +19,7 @@ export const dingTalkBindingMessages = {
   invalid: "绑定授权已失效，请重新发起。",
   cancelled: "已取消钉钉授权。",
   unavailable: "平台尚未配置钉钉通知。",
+  password_required: "钉钉是当前唯一可用的登录方式，请联系管理员设置密码后再解绑。",
   denied: "钉钉身份验证失败。请确认当前账号属于应用所在企业，并在应用授权范围内。",
   failed: "钉钉绑定暂时无法更新，请稍后重试。",
 } as const;
@@ -89,10 +90,14 @@ export async function isDingTalkBindingAvailable() {
   return !isDemoMode && isDingTalkConfigured();
 }
 
+const usablePassword = "password_hash is not null and (temp_password_expires_at is null or temp_password_expires_at > now())";
+
 export async function getDingTalkBinding(userId: string) {
   if (isDemoMode) return null;
-  const { rows } = await query<{ display_name: string }>(
-    "select display_name from user_dingtalk_bindings where user_id = $1", [userId],
+  const { rows } = await query<{ display_name: string; can_unbind: boolean }>(
+    `select b.display_name, (${usablePassword}) as can_unbind
+       from user_dingtalk_bindings b join users u on u.id = b.user_id where b.user_id = $1`,
+    [userId],
   );
   return rows[0] ?? null;
 }
@@ -110,5 +115,11 @@ export async function bindDingTalkIdentity(
 }
 
 export async function unbindDingTalkIdentity(userId: string) {
-  await query("delete from user_dingtalk_bindings where user_id = $1", [userId]);
+  const { rows: [result] } = await query<{ allowed: boolean }>(
+    `with eligible as (select 1 from users where id = $1 and ${usablePassword}),
+          removed as (delete from user_dingtalk_bindings where user_id = $1 and exists (select 1 from eligible))
+     select exists (select 1 from eligible) as allowed`,
+    [userId],
+  );
+  return result.allowed;
 }

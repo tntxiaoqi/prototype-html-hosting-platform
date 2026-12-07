@@ -14,9 +14,10 @@ const transientCodes = new Set([-1, 88, 90002, ...invalidAppTokenCodes]);
 const accessTokenSchema = z.string().trim().min(1).max(4_096);
 const userIdSchema = z.string().min(1).max(128).regex(/^[^,\s\p{C}]+$/u);
 const unionIdSchema = z.string().min(1).max(100).regex(/^[^\s\p{C}]+$/u);
-const homeSchema = z.object({ unionId: unionIdSchema, nick: z.string().trim().min(1).max(200) });
-const organizationUserSchema = z.object({ result: z.object({ userid: userIdSchema, contact_type: z.number().optional() }) });
-const errorCodeSchema = z.object({ errcode: z.number().int() });
+const homeSchema = z.object({ unionId: unionIdSchema, nick: z.string().trim().min(1).max(200), mobile: z.unknown().optional() });
+const integerCode = z.union([z.number(), z.string().regex(/^-?\d+$/).transform(Number)]).pipe(z.number().int());
+const organizationUserSchema = z.object({ result: z.object({ userid: userIdSchema, contact_type: integerCode.optional() }) });
+const errorCodeSchema = z.object({ errcode: integerCode });
 const sendTaskSchema = z.object({ task_id: z.number().int().positive() });
 
 type AppAccessToken = { accessToken: string; expireIn: number };
@@ -57,7 +58,10 @@ async function config() {
   if (!redirect || !sessionKey || sessionKey.length < 32) return undefined;
   const settings = await loadDingTalkCredentials();
   if (!settings?.clientSecret) return undefined;
-  return { clientId: settings.clientId, clientSecret: settings.clientSecret, agentId: Number(settings.agentId), redirect };
+  return {
+    clientId: settings.clientId, clientSecret: settings.clientSecret, agentId: Number(settings.agentId),
+    loginEnabled: settings.loginEnabled, redirect,
+  };
 }
 
 export async function isDingTalkConfigured() {
@@ -70,8 +74,17 @@ async function configuredApp() {
   return app;
 }
 
-export async function createDingTalkAuthorizationUrl(state: string) {
+export async function getDingTalkLoginClientId() {
+  if (isDemoMode) return null;
+  const app = await config();
+  return app?.loginEnabled ? app.clientId : null;
+}
+
+export async function createDingTalkAuthorizationUrl(state: string, loginClientId?: string) {
   const app = await configuredApp();
+  if (loginClientId && (!app.loginEnabled || app.clientId !== loginClientId)) {
+    throw new DingTalkError("钉钉扫码登录配置已变更", false);
+  }
   const url = new URL("https://login.dingtalk.com/oauth2/auth");
   url.search = new URLSearchParams({
     client_id: app.clientId,
@@ -160,19 +173,25 @@ async function callOrganization(request: typeof fetch, endpoint: string, token: 
   throw new DingTalkError(retryable ? "钉钉服务暂时不可用" : "钉钉企业应用无权执行此操作", retryable);
 }
 
-export async function exchangeDingTalkIdentity(code: string, request: typeof fetch = fetch) {
+export async function exchangeDingTalkIdentity(code: string, request: typeof fetch = fetch, loginClientId?: string) {
   const app = await configuredApp();
+  if (loginClientId && (!app.loginEnabled || app.clientId !== loginClientId)) {
+    throw new DingTalkError("钉钉扫码登录配置已变更", false);
+  }
   const tokenResponse = await callDingTalk(request, `${API}/v1.0/oauth2/userAccessToken`, postJson({
     clientId: app.clientId, clientSecret: app.clientSecret, code, grantType: "authorization_code",
   }));
   const { accessToken } = parseReply(z.object({ accessToken: accessTokenSchema }), tokenResponse);
-  const { nick, unionId } = parseReply(homeSchema, await callDingTalk(request, `${API}/v1.0/contact/users/me`, {
+  const { nick, unionId, mobile } = parseReply(homeSchema, await callDingTalk(request, `${API}/v1.0/contact/users/me`, {
     headers: { "x-acs-dingtalk-access-token": accessToken },
   }));
   const appToken = await organizationToken(app, request);
   const member = parseReply(organizationUserSchema, await callOrganization(request, "/topapi/user/getbyunionid", appToken, { unionid: unionId }));
   if (member.result.contact_type !== 0) throw new DingTalkError("仅支持绑定当前企业内的钉钉成员", false);
-  return { dingUserId: member.result.userid, dingUnionId: unionId, displayName: nick };
+  return {
+    dingUserId: member.result.userid, dingUnionId: unionId, displayName: nick,
+    ...(typeof mobile === "string" ? { mobile } : {}),
+  };
 }
 
 export async function sendDingTalkUpdate(

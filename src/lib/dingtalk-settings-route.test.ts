@@ -29,14 +29,14 @@ it("只允许超级管理员配置钉钉，并且保存结果不返回凭据", a
   vi.mocked(getCurrentUser).mockResolvedValueOnce({ ...user, role: "admin" });
   expect((await PUT(input({ ...settings, clientSecret: secret }))).status).toBe(403);
   expect(saveDingTalkSettings).not.toHaveBeenCalled();
-  const response = await PUT(input({ ...settings, clientSecret: secret }));
+  const response = await PUT(input({ ...settings, clientSecret: secret, loginEnabled: true }));
   expect(response.status).toBe(200);
   expect(await response.text()).not.toContain(secret);
-  expect(saveDingTalkSettings).toHaveBeenCalledWith({ ...settings, clientSecret: secret });
+  expect(saveDingTalkSettings).toHaveBeenCalledWith({ ...settings, clientSecret: secret, loginEnabled: true });
 });
 
 it("测试已保存的密钥时核对 Client ID，且不修改配置", async () => {
-  vi.mocked(loadDingTalkCredentials).mockResolvedValue({ ...settings, clientSecret: secret });
+  vi.mocked(loadDingTalkCredentials).mockResolvedValue({ ...settings, clientSecret: secret, loginEnabled: false });
   expect((await POST(input(settings))).status).toBe(200);
   expect(testDingTalkConnection).toHaveBeenCalledWith({ clientId: settings.clientId, clientSecret: secret });
   expect((await POST(input({ ...settings, clientId: "another-app" }))).status).toBe(400);
