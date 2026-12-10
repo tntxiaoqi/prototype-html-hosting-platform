@@ -145,7 +145,8 @@ button {
   pointer-events: none;
 }
 
-.topnav-notifications {
+.topnav-notifications,
+.topnav-guide {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -156,10 +157,33 @@ button {
   border-radius: 4px;
 }
 
+.topnav-guide {
+  flex: 0 0 auto;
+  width: auto;
+  gap: 6px;
+  padding-inline: 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .topnav-notifications:hover,
-.topnav-notifications[aria-current="page"] {
+.topnav-notifications[aria-current="page"],
+.topnav-guide:hover,
+.topnav-guide[aria-current="page"] {
   color: var(--primary);
   background: var(--primary-soft);
+}
+
+@media (max-width: 639px) {
+  .topnav-guide {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+
+  .topnav-guide span {
+    display: none;
+  }
 }
 
 .topnav-notifications-badge {

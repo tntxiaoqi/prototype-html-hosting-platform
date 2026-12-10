@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   BarChart3,
   Bell,
+  BookOpen,
   ChevronDown,
   FolderKanban,
   KeyRound,
@@ -40,6 +41,7 @@ const routeTitles: Record<string, string> = {
   "/admin/system-settings": "系统配置",
   "/profile": "个人中心",
   "/notifications": "站内信",
+  "/guide": "使用文档",
   "/change-password": "修改密码",
 };
 
@@ -258,6 +260,16 @@ export function AppShell({ user, children, showNotifications = false }: {
               {unreadCount ? <span className="topnav-notifications-badge" aria-hidden="true">{unreadCount > 99 ? "99+" : unreadCount}</span> : null}
             </Link>
           ) : null}
+          <Link
+            className="topnav-guide"
+            href="/guide"
+            aria-label="使用文档"
+            aria-current={pathname === "/guide" ? "page" : undefined}
+            title="使用文档"
+          >
+            <BookOpen size={18} aria-hidden="true" />
+            <span>使用文档</span>
+          </Link>
           <div className="topnav-user-wrap" ref={userMenuRef}>
             <button
               className="topnav-user"
