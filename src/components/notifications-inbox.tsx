@@ -69,8 +69,9 @@ export function NotificationsInbox({ initial }: { initial: NotificationPage }) {
     setOpeningId(item.id);
     setError("");
     try {
-      await markRead(item);
-      router.push(item.viewerUrl);
+      if (!item.readAt) await markRead(item);
+      if (item.kind === "annotation_mention") window.location.assign(withBasePath(item.viewerUrl));
+      else router.push(item.viewerUrl);
     } catch {
       setError("暂时无法更新消息状态，请重试。");
     } finally {
@@ -104,14 +105,14 @@ export function NotificationsInbox({ initial }: { initial: NotificationPage }) {
                   className="ui-button ui-button-sm"
                   href={item.viewerUrl}
                   prefetch={false}
-                  aria-label={`查看 ${item.projectName} V${item.version}`}
+                  aria-label={item.kind === "annotation_mention" ? "查看批注" : `查看 ${item.projectName} V${item.version}`}
                   onNavigate={(event) => {
-                    if (item.readAt) return;
+                    if (item.readAt && item.kind !== "annotation_mention") return;
                     event.preventDefault();
                     void openNotification(item);
                   }}
                 >
-                  查看原型
+                  {item.kind === "annotation_mention" ? "查看批注" : "查看原型"}
                 </Link>
               </li>
             ))}

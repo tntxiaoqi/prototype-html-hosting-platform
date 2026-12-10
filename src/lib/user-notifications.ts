@@ -2,8 +2,11 @@ import "server-only";
 
 import type { PoolClient } from "pg";
 import { query } from "@/lib/db";
+import { demoStore } from "@/lib/demo-store";
+import { isDemoMode } from "@/lib/env";
 
 export interface UserNotification {
+  kind?: "annotation_mention";
   id: string;
   projectId: string;
   version: number;
@@ -22,6 +25,7 @@ export interface NotificationPage {
 }
 
 interface NotificationRow {
+  kind: string;
   id: string;
   project_id: string;
   version: number;
@@ -35,6 +39,7 @@ interface NotificationRow {
 
 function mapNotification(row: NotificationRow): UserNotification {
   return {
+    ...(row.kind === "annotation_mention" ? { kind: "annotation_mention" as const } : {}),
     id: row.id,
     projectId: row.project_id,
     version: row.version,
@@ -86,6 +91,8 @@ export async function createProjectUpdateNotifications(client: PoolClient, proje
 }
 
 export async function unreadNotificationCount(userId: string) {
+  if (isDemoMode) return demoStore.annotationNotifications.filter((entry) =>
+    entry.userId === userId && !entry.notification.readAt).length;
   const { rows } = await query<{ unread_count: string }>(
     "select count(*)::text as unread_count from user_notifications where user_id = $1 and read_at is null",
     [userId],
@@ -94,9 +101,18 @@ export async function unreadNotificationCount(userId: string) {
 }
 
 export async function listUserNotifications(userId: string, limit = 50, cursor: string | null = null): Promise<NotificationPage> {
+  if (isDemoMode) {
+    const items = demoStore.annotationNotifications.filter((entry) => entry.userId === userId).map((entry) => entry.notification);
+    const offset = cursor ? items.findIndex((item) => item.id === cursor) + 1 : 0;
+    const notifications = cursor && !offset ? [] : items.slice(offset, offset + limit);
+    return {
+      notifications, unreadCount: items.filter((item) => !item.readAt).length,
+      nextCursor: items.length > offset + limit ? notifications.at(-1)?.id ?? null : null,
+    };
+  }
   const [items, unread] = await Promise.all([
     query<NotificationRow>(
-      `select id, project_id, version, project_name, title, summary, read_at, created_at, viewer_url
+      `select id, kind, project_id, version, project_name, title, summary, read_at, created_at, viewer_url
          from user_notifications
         where user_id = $1 and ($3::uuid is null or (created_at, id) < (
           select created_at, id from user_notifications where id = $3 and user_id = $1
@@ -111,10 +127,23 @@ export async function listUserNotifications(userId: string, limit = 50, cursor: 
 }
 
 export async function markNotificationRead(userId: string, id: string) {
+  if (isDemoMode) {
+    const entry = demoStore.annotationNotifications.find((item) => item.userId === userId && item.notification.id === id);
+    if (!entry) return false;
+    entry.notification.readAt ??= new Date().toISOString();
+    return true;
+  }
   const result = await query("update user_notifications set read_at = coalesce(read_at, clock_timestamp()) where id = $1 and user_id = $2", [id, userId]);
   return Boolean(result.rowCount);
 }
 
 export async function markAllNotificationsRead(userId: string) {
+  if (isDemoMode) {
+    const readAt = new Date().toISOString();
+    for (const item of demoStore.annotationNotifications) {
+      if (item.userId === userId) item.notification.readAt ??= readAt;
+    }
+    return;
+  }
   await query("update user_notifications set read_at = clock_timestamp() where user_id = $1 and read_at is null", [userId]);
 }

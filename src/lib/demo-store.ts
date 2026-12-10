@@ -11,8 +11,10 @@ import type {
 import { withBasePath } from "@/lib/app-path";
 import { DEFAULT_USER_STORAGE_QUOTA_BYTES } from "@/lib/storage-quota";
 import type { TemplateSummary } from "@/lib/template-types";
+import type { UserNotification } from "@/lib/user-notifications";
 
 interface DemoStore {
+  annotationNotifications: { userId: string; annotationId: string; notification: UserNotification }[];
   templates: Map<string, {
     summary: TemplateSummary;
     bundleId: string;
@@ -244,6 +246,7 @@ function createStore(): DemoStore {
   ];
 
   return {
+    annotationNotifications: [],
     departments,
     users,
     categories,
@@ -325,6 +328,7 @@ export function resetDemoStore() {
   demoStore.currentVersions = fresh.currentVersions;
   demoStore.archivedVersions = fresh.archivedVersions;
   demoStore.templates = fresh.templates;
+  demoStore.annotationNotifications = fresh.annotationNotifications;
   demoStore.invitations = fresh.invitations;
   demoStore.loginLogs = fresh.loginLogs;
   demoStore.passwords = fresh.passwords;

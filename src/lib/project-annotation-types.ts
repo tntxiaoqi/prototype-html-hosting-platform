@@ -18,6 +18,14 @@ export const annotationAnchor = z.discriminatedUnion("kind", [
 export type AnnotationAnchor = z.infer<typeof annotationAnchor>;
 export const maxAnnotationImageBytes = 10 * 1024 * 1024;
 
+export const annotationMention = z.object({
+  userId: z.string().min(1).max(80),
+  name: z.string().min(1).max(80),
+  start: z.number().int().min(0).max(5000),
+  end: z.number().int().min(1).max(5000),
+});
+export type AnnotationMention = z.infer<typeof annotationMention>;
+
 export interface ProjectAnnotation {
   id: string;
   number: number;
@@ -26,6 +34,7 @@ export interface ProjectAnnotation {
   anchor: AnnotationAnchor;
   title: string;
   text: string;
+  mentions: AnnotationMention[];
   imageUrl: string | null;
   authorName: string;
   canEdit: boolean;

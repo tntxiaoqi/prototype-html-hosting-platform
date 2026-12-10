@@ -23,6 +23,10 @@ export function urlUnderBase(baseUrl: string, pathname: string) {
   return `${baseUrl.replace(/\/+$/g, "")}${pathname}`;
 }
 
-export function projectReviewPath(id: string, version?: number) {
-  return `/projects/${encodeURIComponent(id)}/review${version === undefined ? "" : "?version=" + version}`;
+export function projectReviewPath(id: string, version?: number, annotationId?: string) {
+  const path = `/projects/${encodeURIComponent(id)}/review`;
+  const search = new URLSearchParams();
+  if (version !== undefined) search.set("version", String(version));
+  if (annotationId) search.set("annotation", annotationId);
+  return search.size ? path + "?" + search.toString() : path;
 }

@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { headers } from "next/headers";
+import { z } from "zod";
 import { projectReviewPath, urlUnderBase, withBasePath } from "@/lib/app-path";
 import { env } from "@/lib/env";
 import { recordProjectVisit } from "@/lib/project-content";
@@ -8,14 +9,15 @@ import { authorizeVersionHistory, getVersionProject, parseVersion, versionViewer
 
 export default async function ProjectReviewPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ version?: string | string[] }>;
+  searchParams: Promise<{ version?: string | string[]; annotation?: string | string[] }>;
 }) {
   if (!isTeamReviewManagementHost(await headers())) notFound();
-  const [{ id }, { version: explicitVersion }] = await Promise.all([params, searchParams]);
+  const [{ id }, { version: explicitVersion, annotation }] = await Promise.all([params, searchParams]);
+  const focusAnnotation = z.uuid().safeParse(annotation).data;
   const access = await authorizeVersionHistory(id);
   if (access.response?.status === 401) {
     const requestedVersion = typeof explicitVersion === "string" ? parseVersion(explicitVersion) : null;
-    redirect("/login?returnTo=" + encodeURIComponent(projectReviewPath(id, requestedVersion ?? undefined)));
+    redirect("/login?returnTo=" + encodeURIComponent(projectReviewPath(id, requestedVersion ?? undefined, focusAnnotation)));
   }
   if (access.response) notFound();
   const version = explicitVersion === undefined ? access.project.currentVersion
@@ -33,6 +35,7 @@ export default async function ProjectReviewPage({ params, searchParams }: {
         style={{ position: "fixed", inset: 0, width: "100%", height: "100%", border: 0, background: "#fff" }}
         sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups" />
       <script defer src={withBasePath("/project/annotation-toolbar.js")} data-prototype-version={version}
+        data-prototype-focus-annotation={focusAnnotation}
         data-prototype-team-api={withBasePath("/api/projects/" + encodeURIComponent(id) + "/annotations")}
         data-prototype-review-path={withBasePath(projectReviewPath(id))} />
     </main>

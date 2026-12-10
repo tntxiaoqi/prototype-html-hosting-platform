@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { AnnotationError, deleteProjectAnnotation, listProjectAnnotations, readProjectAnnotationImage, restoreProjectAnnotation, saveProjectAnnotation } from "@/lib/project-annotations";
+import { AnnotationError, deleteProjectAnnotation, listAnnotationMentionCandidates, listProjectAnnotations, readProjectAnnotationImage, restoreProjectAnnotation, saveProjectAnnotation } from "@/lib/project-annotations";
 import { parseVersion } from "@/lib/version-history";
 import { rejectInvalidOrigin } from "@/lib/security";
 import { isTeamReviewManagementHost, teamReviewEnabled } from "@/lib/project-review";
@@ -12,6 +12,10 @@ async function handle(request: Request, { params }: Context) {
   try {
     if (!isTeamReviewManagementHost(request.headers) || !teamReviewEnabled()) throw new AnnotationError("团队标注不可用", 404);
     if (request.method === "GET") {
+      if (annotation.length === 1 && annotation[0] === "mention-candidates") {
+        const search = new URL(request.url).searchParams.get("q") ?? "";
+        return NextResponse.json({ candidates: await listAnnotationMentionCandidates(id, search) }, { headers });
+      }
       if (annotation.length === 2 && annotation[1] === "image") {
         const image = await readProjectAnnotationImage(id, annotation[0]);
         return new Response(new Uint8Array(image.bytes), { headers: { ...headers, "content-type": image.type } });

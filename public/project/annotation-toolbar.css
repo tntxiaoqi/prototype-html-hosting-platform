@@ -179,6 +179,24 @@ button:focus-visible, textarea:focus-visible { outline: 2px solid #ff8a8f; outli
   resize: vertical;
 }
 .editor textarea { min-height: 88px; }
+.mention-options {
+  max-height: min(176px, 30vh);
+  overflow: auto;
+  margin-top: 5px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: #28282e;
+}
+.mention-options [role="option"] {
+  display: grid;
+  gap: 2px;
+  padding: 6px 9px;
+  cursor: pointer;
+}
+.mention-options [role="option"]:hover,
+.mention-options [aria-selected="true"] { background: #393941; }
+.mention-options small, .mention-feedback { color: var(--muted); }
+.mention-feedback { margin: 5px 0 0; }
 .editor input:not([type="file"]) { margin-bottom: 9px; }
 .image-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .editor .file-label {

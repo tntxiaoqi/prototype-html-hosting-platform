@@ -1,6 +1,16 @@
 import { expect, it } from "vitest";
 import { annotationAnchor, readAnnotationForm } from "@/lib/project-annotations";
 
+it("rejects a mention whose range does not describe its selected name", async () => {
+  const form = new FormData();
+  form.set("annotation", JSON.stringify({
+    text: "@张三", version: 1, anchor: { kind: "viewport", page: "", frame: "" },
+    mentions: [{ userId: "11111111-1111-4111-8111-111111111111", name: "李四", start: 0, end: 3 }],
+  }));
+  await expect(readAnnotationForm(new Request("https://manage.test", { method: "POST", body: form })))
+    .rejects.toMatchObject({ status: 400 });
+});
+
 it("rejects invalid coordinates from the preview frame", () => {
   expect(annotationAnchor.safeParse({
     page: "screen.html", frame: "", kind: "area", x: -1, y: 0, width: 10, height: 20,

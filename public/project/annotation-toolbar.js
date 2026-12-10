@@ -17,6 +17,7 @@
   const scope = source.dataset.prototypeAnnotationScope;
   const defaultVersion = source.dataset.prototypeVersion;
   const teamApi = source.dataset.prototypeTeamApi;
+  const focusAnnotation = source.dataset.prototypeFocusAnnotation;
   const reviewPath = source.dataset.prototypeReviewPath;
   const previewFrame = teamApi && document.getElementById("prototype-team-preview");
   const frameUrl = previewFrame ? new URL(previewFrame.src) : null;
@@ -49,6 +50,8 @@
     ' <label class="image-title" for="annotation-title" hidden>标注标题</label><input id="annotation-title" maxlength="120" hidden>',
     ' <label for="annotation-note">修改意见</label>',
     ' <textarea id="annotation-note" maxlength="2000" placeholder="例如：提交后禁用按钮，防止重复提交"></textarea>',
+    ' <div id="annotation-mention-options" class="mention-options" role="listbox" aria-label="可提及人员" hidden></div>',
+    ' <p class="mention-feedback" role="status" hidden></p>',
     ' <div class="image-actions" hidden><label class="file-label">添加图片<input type="file" accept="image/png,image/jpeg,image/webp"></label><button type="button" data-action="capture">截取当前标签页</button></div>',
     ' <div class="image-preview" hidden>',
     '  <button class="image-thumbnail" type="button" aria-label="放大查看标注图片" aria-haspopup="dialog" title="放大查看标注图片"><img alt="标注图片预览"></button>',
@@ -106,6 +109,8 @@
   const pins = shadow.querySelector(".pins");
   const editor = shadow.querySelector(".editor");
   const noteInput = editor.querySelector("textarea");
+  const mentionOptions = editor.querySelector(".mention-options");
+  const mentionFeedback = editor.querySelector(".mention-feedback");
   const editorTitle = editor.querySelector("h2");
   const settings = shadow.querySelector(".settings");
   const settingsOptions = settings.querySelector(".settings-options");
@@ -161,6 +166,135 @@
   let swallowedClick = null;
   let remotePages = [];
   let remotePins = new Map();
+  let draftMentions = [];
+  let previousNote = "";
+  let beforeEdit;
+  let mentionSearch;
+
+  function hideMentionOptions() {
+    mentionSearch?.controller.abort();
+    mentionSearch = undefined;
+    mentionOptions.hidden = true;
+    mentionOptions.replaceChildren();
+    mentionFeedback.hidden = true;
+    noteInput.removeAttribute("aria-activedescendant");
+  }
+
+  function mentionAtCaret() {
+    const end = noteInput.selectionStart;
+    if (end !== noteInput.selectionEnd) return null;
+    const match = /[@＠]([^@＠\r\n]{0,80})$/u.exec(noteInput.value.slice(0, end));
+    if (!match || draftMentions.some(({ start, end }) => start <= match.index && match.index < end)) return null;
+    return { start: match.index, end, query: match[1] };
+  }
+
+  function sameMentionQuery(a, b) {
+    return a && b && a.start === b.start && a.end === b.end && a.query === b.query;
+  }
+
+  function updateMentionSearch() {
+    const match = mentionAtCaret();
+    if (sameMentionQuery(mentionSearch, match)) return;
+    hideMentionOptions();
+    if (!match || !pending || noteInput.readOnly) return;
+    const search = { ...match, controller: new AbortController(), candidates: [], active: -1 };
+    mentionSearch = search;
+    const { signal } = search.controller;
+    const timer = setTimeout(async () => {
+      try {
+        const { candidates } = await requestTeam("/mention-candidates?" + new URLSearchParams({ q: match.query }), { signal });
+        if (mentionSearch !== search || !sameMentionQuery(search, mentionAtCaret())) return;
+        search.candidates = candidates;
+        for (const [index, candidate] of candidates.entries()) {
+          const option = document.createElement("div");
+          option.id = "annotation-mention-" + index;
+          option.setAttribute("role", "option");
+          option.setAttribute("aria-selected", "false");
+          const name = document.createElement("strong");
+          name.textContent = candidate.name;
+          const details = document.createElement("small");
+          details.textContent = candidate.departmentName + " · " + candidate.account;
+          option.append(name, details);
+          option.addEventListener("pointerdown", (event) => event.preventDefault());
+          option.addEventListener("click", () => selectMention(search, candidate));
+          mentionOptions.append(option);
+        }
+        mentionOptions.hidden = !candidates.length;
+        mentionFeedback.textContent = "未找到匹配人员";
+        mentionFeedback.hidden = Boolean(candidates.length);
+        popoverPosition(editor, targetRect(pending));
+      } catch {
+        if (signal.aborted || mentionSearch !== search) return;
+        mentionFeedback.textContent = "暂时无法搜索人员";
+        mentionFeedback.hidden = false;
+      }
+    }, match.query ? 150 : 0);
+    signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
+  }
+
+  function trackMentionEdit() {
+    const value = noteInput.value;
+    const collapsed = beforeEdit?.start === beforeEdit?.end;
+    const backwardDeletion = collapsed && beforeEdit?.type?.startsWith("delete") && beforeEdit.type.endsWith("Backward");
+    const maxPrefix = backwardDeletion ? noteInput.selectionStart : beforeEdit?.start ?? Math.min(previousNote.length, value.length);
+    const minSuffix = beforeEdit?.end ?? 0;
+    let start = 0;
+    while (start < maxPrefix && start < value.length && previousNote[start] === value[start]) start++;
+    let oldEnd = previousNote.length;
+    let newEnd = value.length;
+    while (oldEnd > Math.max(start, minSuffix) && newEnd > start && previousNote[oldEnd - 1] === value[newEnd - 1]) {
+      oldEnd--;
+      newEnd--;
+    }
+    const delta = newEnd - oldEnd;
+    draftMentions = draftMentions.flatMap((mention) => {
+      if (mention.end <= start) return [mention];
+      if (mention.start >= oldEnd) return [{ ...mention, start: mention.start + delta, end: mention.end + delta }];
+      return [];
+    });
+    previousNote = value;
+    beforeEdit = undefined;
+  }
+
+  function selectMention(search, { id, name }) {
+    if (mentionSearch !== search || !sameMentionQuery(search, mentionAtCaret())) return;
+    const token = "@" + name;
+    if (noteInput.value.length - (search.end - search.start) + token.length > noteInput.maxLength) {
+      announce("修改意见字数已达上限");
+      return;
+    }
+    const separator = noteInput.value.length - (search.end - search.start) + token.length < noteInput.maxLength ? " " : "";
+    beforeEdit = search;
+    noteInput.setRangeText(token + separator, search.start, search.end, "end");
+    trackMentionEdit();
+    draftMentions.push({ userId: id, name, start: search.start, end: search.start + token.length });
+    draftMentions.sort((a, b) => a.start - b.start);
+    hideMentionOptions();
+    noteInput.focus({ preventScroll: true });
+  }
+
+  function handleMentionKey(event) {
+    if (!mentionSearch || event.composedPath()[0] !== noteInput) return false;
+    if (event.key === "Escape") {
+      hideMentionOptions();
+      return true;
+    }
+    const { candidates, active } = mentionSearch;
+    if (!candidates.length) return false;
+    if (event.key === "Enter" && active >= 0) {
+      selectMention(mentionSearch, candidates[active]);
+      return true;
+    }
+    if (!["ArrowDown", "ArrowUp"].includes(event.key)) return false;
+    const direction = event.key === "ArrowDown" ? 1 : -1;
+    const index = active < 0 && direction === -1 ? candidates.length - 1 : (active + direction + candidates.length) % candidates.length;
+    mentionSearch.active = index;
+    for (const [i, option] of [...mentionOptions.children].entries()) option.setAttribute("aria-selected", String(i === index));
+    const option = mentionOptions.children[index];
+    noteInput.setAttribute("aria-activedescendant", option.id);
+    option.scrollIntoView({ block: "nearest" });
+    return true;
+  }
 
   function syncPreview() {
     if (!frameUrl) return;
@@ -394,6 +528,11 @@
 
   function onKey(event) {
     if (event.defaultPrevented || event.isComposing) return;
+    if (handleMentionKey(event)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (event.key === "Escape" && imageViewer.open) {
       event.preventDefault();
       event.stopImmediatePropagation();
@@ -736,7 +875,11 @@
       if (!listPanel.hidden) renderList();
       syncPreview();
       schedulePaint();
-    }).catch((error) => announce(error.message)).finally(() => { loading = undefined; });
+      return true;
+    }).catch((error) => {
+      announce(error.message);
+      return false;
+    }).finally(() => { loading = undefined; });
     return loading;
   }
 
@@ -761,11 +904,13 @@
   }
 
   async function saveTeamNote(target, { title, text, image }) {
+    const trimOffset = noteInput.value.length - noteInput.value.trimStart().length;
+    const mentions = draftMentions.map((mention) => ({ ...mention, start: mention.start - trimOffset, end: mention.end - trimOffset }));
     if (loading) await loading;
     const data = new FormData();
     data.set("annotation", JSON.stringify({
       id: target.id, title, text, mode: target.mode, version: target.detail.version, anchor: target.anchor,
-      revision: target.revision, removeImage: Boolean(target.image && !image),
+      revision: target.revision, removeImage: Boolean(target.image && !image), mentions,
     }));
     if (image && image !== target.image) data.set("image", image, "标注图片");
     const { annotation } = await requestTeam(target.pin ? "/" + target.id : "", {
@@ -884,6 +1029,10 @@
   function closePopover(restoreFocus = false) {
     const previousFocus = pending?.pin ?? (clearPanel.hidden ? launcher : clearPage);
     pending = null;
+    hideMentionOptions();
+    draftMentions = [];
+    previousNote = "";
+    beforeEdit = undefined;
     hover = null;
     editor.hidden = true;
     camera.hidden = mode !== "image";
@@ -910,6 +1059,8 @@
     camera.hidden = true;
     titleInput.value = target.title ?? "";
     noteInput.value = target.text ?? "";
+    previousNote = noteInput.value;
+    draftMentions = [...(target.mentions ?? [])];
     editor.querySelector(".annotation-author")?.remove();
     if (teamApi && target.authorName) {
       const author = document.createElement("p");
@@ -948,6 +1099,7 @@
       return announce(target.mode === "image" ? "请填写标题或添加图片" : "请填写修改意见");
     }
     saving = true;
+    hideMentionOptions();
     try {
       if (teamApi) {
         await saveTeamNote(target, { text, title, image });
@@ -1532,6 +1684,23 @@
     if (pending?.id) void deleteNotes([pending.id]);
   });
   editor.querySelector('[data-action="save"]').addEventListener("click", saveNote);
+  if (teamApi) {
+    noteInput.setAttribute("aria-controls", mentionOptions.id);
+    noteInput.setAttribute("aria-autocomplete", "list");
+    noteInput.addEventListener("beforeinput", (event) => {
+      beforeEdit = { start: noteInput.selectionStart, end: noteInput.selectionEnd, type: event.inputType };
+    });
+    noteInput.addEventListener("input", (event) => {
+      trackMentionEdit();
+      if (!event.isComposing) updateMentionSearch();
+    });
+    noteInput.addEventListener("compositionstart", hideMentionOptions);
+    noteInput.addEventListener("compositionend", updateMentionSearch);
+    noteInput.addEventListener("selectionchange", () => {
+      if (mentionSearch && !sameMentionQuery(mentionSearch, mentionAtCaret())) hideMentionOptions();
+    });
+    noteInput.addEventListener("blur", hideMentionOptions);
+  }
   imageElement.addEventListener("load", () => {
     if (!editor.hidden) popoverPosition(editor, pending && targetRect(pending));
   });
@@ -1587,6 +1756,19 @@
     document.addEventListener("toggle", onDialogChange, true);
     document.addEventListener("close", onDialogChange, true);
     document.addEventListener("keydown", onKey, true);
+    if (teamApi && focusAnnotation) {
+      setExpanded(true);
+      void loadTeamNotes().then((loaded) => {
+        if (!loaded || !expanded || pending) return;
+        const target = annotations.find(({ id }) => id === focusAnnotation);
+        if (target) {
+          mode = target.mode;
+          selecting = false;
+          updateToolbar();
+          openEditor(target);
+        } else announce("标注已不可用");
+      });
+    }
   }, { once: true });
   style.addEventListener("error", () => host.remove(), { once: true });
   if (document.readyState === "loading") {

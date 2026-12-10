@@ -27,6 +27,121 @@ test("部门人员列表含钉钉绑定状态", async ({ page }) => {
   await expect(binding).toHaveClass("status-tag");
 });
 
+test("在团队批注中选择注册人员并打开收到的提醒", async ({ page, browser }) => {
+  test.skip(!previewPort, "Set E2E_REVIEW_VIEWER_PORT to exercise the isolated preview origin");
+  expect((await page.request.post("/api/test/reset")).ok()).toBeTruthy();
+  await login(page, "admin");
+  for (const [account, name, status] of [
+    ["product02", "产品经理", "active"],
+    ["disabled01", "产品经理", "disabled"],
+    ["product03", "Product Manager", "active"],
+  ]) {
+    const response = await page.request.post("/api/admin/users", {
+      data: { account, name, status, departmentId: "dept-design", role: "user" },
+    });
+    expect(response.ok()).toBeTruthy();
+  }
+  const created = await page.request.post("/api/projects", {
+    multipart: { name: "批注提及测试原型", file: await prototypeArchive() },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { project } = await created.json();
+  const projectApi = "/api/projects/" + project.id;
+  const api = projectApi + "/annotations";
+  const review = "/projects/" + project.id + "/review";
+  expect((await page.request.patch(projectApi, { data: { collaborationDepartmentIds: ["dept-data"] } })).ok()).toBeTruthy();
+  await page.goto(review);
+  const toolbar = page.locator("prototype-annotation-toolbar");
+  await toolbar.getByRole("button", { name: "展开标注工具" }).click();
+  await page.frameLocator("#prototype-team-preview").frameLocator("#mainFrame").getByRole("button", { name: "提交" }).click();
+
+  const noteInput = toolbar.getByLabel("修改意见");
+  await noteInput.fill("请确认 @");
+  await expect(toolbar.getByRole("listbox", { name: "可提及人员" }).getByRole("option").first()).toBeVisible();
+  await noteInput.press("Escape");
+  await expect(noteInput).toBeVisible();
+  await noteInput.press("End");
+  await noteInput.press("Backspace");
+  await noteInput.pressSequentially("@Product Ma");
+  await expect(toolbar.getByRole("option", { name: /product03/ })).toBeVisible();
+  await noteInput.fill("请确认 ＠");
+  const keyboard = await page.context().newCDPSession(page);
+  await keyboard.send("Input.imeSetComposition", { text: "产品", selectionStart: 2, selectionEnd: 2 });
+  await expect(toolbar.getByRole("option")).toHaveCount(0);
+  await keyboard.send("Input.insertText", { text: "产品" });
+  await keyboard.detach();
+  const options = toolbar.getByRole("option");
+  await expect(options).toHaveCount(3);
+  await expect(options.first()).toContainText("product01");
+  await expect(options.nth(1)).toContainText("product02");
+  await noteInput.press("ArrowDown");
+  await noteInput.press("ArrowDown");
+  await noteInput.press("ArrowDown");
+  await noteInput.press("Enter");
+  await expect(noteInput).toHaveValue("请确认 @数据产品经理 ");
+  await noteInput.press("Home");
+  await noteInput.press("ArrowRight");
+  await noteInput.press("ArrowRight");
+  await noteInput.press("ArrowRight");
+  await noteInput.press("ArrowRight");
+  await noteInput.pressSequentially("@");
+  await noteInput.press("Backspace");
+  await expect(noteInput).toHaveValue("请确认 @数据产品经理 ");
+  await noteInput.press("End");
+  await noteInput.pressSequentially("也通知 @设计");
+  await toolbar.getByRole("option", { name: /designer01/ }).click();
+  await noteInput.pressSequentially("原样保留 @产品经理");
+  await toolbar.getByRole("button", { name: "添加", exact: true }).click();
+  await expect(toolbar.getByText("已保存团队标注")).toBeVisible();
+  const { annotations: [note] } = await (await page.request.get(api + "?version=1")).json();
+  expect(note.mentions.map((mention: { userId: string }) => mention.userId)).toEqual(["user-data", "user-design"]);
+
+  const recipient = await browser.newPage();
+  const outside = await browser.newPage();
+  const unselected = await browser.newPage();
+  try {
+    await login(recipient, "data01");
+    await login(outside, "designer01");
+    await login(unselected, "product01");
+    await recipient.goto("/notifications");
+    await expect(recipient.getByRole("heading", { name: "你在批注中被提及" })).toBeVisible();
+    await recipient.getByRole("link", { name: "查看批注" }).click();
+    await expect(recipient).toHaveURL(new RegExp(`/review\\?version=1&annotation=${note.id}$`));
+    const recipientToolbar = recipient.locator("prototype-annotation-toolbar");
+    await expect(recipientToolbar.getByLabel("修改意见")).toHaveValue(note.text);
+    expect((await (await recipient.request.get("/api/notifications?limit=0")).json()).unreadCount).toBe(0);
+    await outside.goto("/notifications");
+    await expect(outside.getByRole("heading", { name: "你在批注中被提及" })).toBeVisible();
+    await expect(outside.getByText("批注提及测试原型")).toHaveCount(0);
+    expect((await outside.request.get(api + "?version=1")).status()).toBe(404);
+    expect((await outside.request.get(api + "/mention-candidates?q=")).status()).toBe(404);
+    expect((await (await unselected.request.get("/api/notifications?limit=0")).json()).unreadCount).toBe(0);
+
+    await toolbar.getByRole("button", { name: "标注 " + note.number }).click();
+    await noteInput.press("Home");
+    await noteInput.pressSequentially("更新：");
+    await toolbar.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(toolbar.getByText("已保存团队标注")).toBeVisible();
+    const inbox = await (await recipient.request.get("/api/notifications")).json();
+    expect(inbox.notifications).toHaveLength(1);
+    expect(inbox.unreadCount).toBe(0);
+
+    const deepLink = review + "?version=1&annotation=" + note.id;
+    const loggedOut = await browser.newPage();
+    try {
+      await loggedOut.goto(deepLink);
+      expect(new URL(loggedOut.url()).searchParams.get("returnTo")).toBe(deepLink);
+    } finally {
+      await loggedOut.close();
+    }
+    expect((await page.request.delete(api + "/" + note.id)).status()).toBe(204);
+    await recipient.goto(deepLink);
+    await expect(recipientToolbar.getByText("标注已不可用")).toBeVisible();
+  } finally {
+    await Promise.all([recipient.close(), outside.close(), unselected.close()]);
+  }
+});
+
 test("团队成员跨浏览器共享标注、附件和早期版本，只有作者能写入", async ({ page, browser }) => {
   test.skip(!previewPort, "Set E2E_REVIEW_VIEWER_PORT to exercise the isolated preview origin");
   await page.addInitScript(() => {
