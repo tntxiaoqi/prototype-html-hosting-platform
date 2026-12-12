@@ -57,12 +57,16 @@ test("原型管理员可复制卡片和列表中的原型 ID", async ({ context,
   expect(unavailableBox!.height).toBeLessThan(160);
 });
 
-test("部门查看者没有复制其他成员原型 ID 的入口", async ({ page }) => {
+test("部门查看者可复制其他成员的原型 ID", async ({ context, page }) => {
+  expect((await page.request.post("/api/test/reset")).ok()).toBeTruthy();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await login(page, "product01");
   await page.goto("/admin/projects");
-  const card = page.locator(".prototype-card").first();
+  const card = page.locator(".prototype-card").filter({ hasText: "内容发布协作平台" });
   await expect(card.getByRole("link", { name: "版本历史" })).toBeVisible();
-  await expect(card.getByRole("button", { name: "复制原型 ID" })).toHaveCount(0);
   await page.getByTitle("列表视图").click();
-  await expect(page.getByRole("button", { name: "复制原型 ID" })).toHaveCount(0);
+  const row = page.getByRole("row").filter({ hasText: "内容发布协作平台" });
+  await row.getByRole("button", { name: "复制原型 ID" }).click();
+  await expect(page.getByText("原型 ID 已复制")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("project-3");
 });

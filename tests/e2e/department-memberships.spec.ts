@@ -91,7 +91,11 @@ test("管理员可查看额外部门的原型，管理操作仍限于原有范�
   const primary = page.getByRole("article").filter({ hasText: "商品运营管理台" });
   await expect(secondary.getByRole("link", { name: "文档" })).toBeVisible();
   await expect(primary.getByRole("button", { name: "编辑" })).toBeVisible();
-  await expect(secondary.getByRole("button", { name: "编辑" })).toHaveCount(0);
+  await secondary.getByRole("button", { name: "编辑", exact: true }).click();
+  const tagEditor = page.getByRole("dialog", { name: "编辑标签" });
+  await expect(tagEditor.getByRole("searchbox", { name: "搜索或添加标签" })).toBeVisible();
+  await expect(tagEditor.getByText("名称", { exact: true })).toHaveCount(0);
+  await tagEditor.getByRole("button", { name: "取消" }).click();
   const rename = await page.request.patch("/api/projects/project-4", { data: { name: "不能改名" } });
   expect(rename.status()).toBe(404);
   const manageUser = await page.request.patch("/api/admin/users/user-data", { data: { name: "不能改名" } });

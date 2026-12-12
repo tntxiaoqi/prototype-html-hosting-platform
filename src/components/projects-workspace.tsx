@@ -39,7 +39,7 @@ import {
 import { copyText } from "@/lib/client-clipboard";
 import { projectReviewPath, withBasePath } from "@/lib/app-path";
 import { toDatetimeLocalValue } from "@/lib/datetime-local";
-import { formatShareDetails } from "@/lib/share-details";
+import { changedProjectShareSettings, formatShareDetails } from "@/lib/share-details";
 import { collectProjectTags } from "@/lib/project-tags";
 import {
   appendPrototypeUpload,
@@ -361,7 +361,9 @@ export function ProjectsWorkspace({
 
   async function saveEdit() {
     if (!activeProject) return;
-    const saved = await updateProject(activeProject, { name, groupId: groupId || null, collaborationDepartmentIds, tags: draftTags });
+    const saved = await updateProject(activeProject, {
+      name, groupId: groupId || null, collaborationDepartmentIds, tags: draftTags, previousTags: activeProject.tags ?? [],
+    });
     if (saved) setMessage("原型信息已保存");
   }
 
@@ -377,15 +379,13 @@ export function ProjectsWorkspace({
 
   async function saveShare() {
     if (!activeProject) return;
-    const changes: Record<string, unknown> = {
-      shareEnabled,
-      shareExpiresAt: shareExpiresAt ? new Date(shareExpiresAt).toISOString() : null,
-    };
-    if (shareEnabled) changes.sharePassword = sharePassword;
-    const saved = await updateProject(activeProject, changes);
+    const changedPassword = sharePassword === (activeProject.sharePassword ?? "") ? null : sharePassword;
+    const changes = changedProjectShareSettings(activeProject, shareEnabled, shareExpiresAt, changedPassword);
+    const saved = Object.keys(changes).length ? await updateProject(activeProject, changes) : activeProject;
     if (!saved) return;
-    if (!shareEnabled) {
-      setMessage("分享已关闭");
+    setDialog(null);
+    if (!saved.shareEnabled) {
+      setMessage(changes.shareEnabled === false ? "分享已关闭" : "分享设置已保存，分享已关闭");
       return;
     }
     if (await copyText(formatShareDetails(saved, shareUrl(saved)))) {
@@ -556,15 +556,14 @@ export function ProjectsWorkspace({
   }
 
   function renderActions(project: PrototypeProject) {
-    return <ProjectActionBar projectId={project.id} name={project.name} follows={follows} management={{
-      edit: () => openEdit(project),
-      update: () => openUpload(project),
-      publish: () => openPublic(project),
-      share: () => openShare(project),
-      download: () => window.location.assign(downloadUrl(project)),
-      remove: () => setDeleteTarget({ type: "project", item: project }),
-      message: setMessage,
-    }} />;
+    return <ProjectActionBar projectId={project.id} name={project.name} follows={follows}
+      edit={() => openEdit(project)} share={() => openShare(project)}
+      download={() => window.location.assign(downloadUrl(project))} onMessage={setMessage}
+      management={{
+        update: () => openUpload(project),
+        publish: () => openPublic(project),
+        remove: () => setDeleteTarget({ type: "project", item: project }),
+      }} />;
   }
 
   return (

@@ -32,7 +32,7 @@ import {
 import { copyText } from "@/lib/client-clipboard";
 import { projectReviewPath, withBasePath } from "@/lib/app-path";
 import { toDatetimeLocalValue } from "@/lib/datetime-local";
-import { formatShareDetails } from "@/lib/share-details";
+import { changedProjectShareSettings, formatShareDetails, type ProjectShareSettings } from "@/lib/share-details";
 import { collectProjectTags } from "@/lib/project-tags";
 import {
   appendPrototypeUpload,
@@ -46,7 +46,7 @@ import type {
   PrototypeProject,
 } from "@/lib/types";
 
-type Dialog = "edit" | "update" | "public" | "share" | null;
+type Dialog = "edit" | "tags" | "update" | "public" | "share" | null;
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("zh-CN", {
@@ -121,7 +121,7 @@ export function AdminProjectsWorkspace({
   const [publicEnabled, setPublicEnabled] = useState(false);
   const [shareEnabled, setShareEnabled] = useState(false);
   const [expiresAt, setExpiresAt] = useState("");
-  const [password, setPassword] = useState("");
+  const [password, setPassword] = useState<string | null>(null);
   const [uploadSelection, setUploadSelection] = useState<PrototypeUploadSelection | null>(null);
   const [uploadProgress, setUploadProgress] = useState<PrototypeUploadProgress | null>(null);
   const [error, setError] = useState("");
@@ -226,16 +226,16 @@ export function AdminProjectsWorkspace({
   }
 
   function renderActions(project: PrototypeProject) {
-    const management = canManageProject(project) ? {
-      edit: () => open(project, "edit"),
+    const canManage = canManageProject(project);
+    const management = canManage ? {
       update: () => open(project, "update"),
       publish: () => open(project, "public"),
-      share: () => open(project, "share"),
-      download: () => window.location.assign(downloadUrl(project)),
       remove: () => setDeleteTarget(project),
-      message: setMessage,
     } : undefined;
-    return <ProjectActionBar projectId={project.id} name={project.name} follows={follows} management={management} fromDepartment />;
+    return <ProjectActionBar projectId={project.id} name={project.name} follows={follows}
+      edit={() => open(project, canManage ? "edit" : "tags")} share={() => void openShare(project)}
+      download={() => window.location.assign(downloadUrl(project))} onMessage={setMessage}
+      management={management} fromDepartment />;
   }
 
   function open(project: PrototypeProject, next: Dialog) {
@@ -244,60 +244,84 @@ export function AdminProjectsWorkspace({
     setError("");
     setName(project.name);
     setCollaborationDepartmentIds(project.collaborationDepartmentIds ?? []);
-    setDraftTags(project.tags ?? []);
+    setDraftTags(next === "edit" ? project.tags ?? [] : []);
     setCategoryId(project.categoryId ?? "");
     setPublicEnabled(project.isPublic);
     setShareEnabled(project.shareEnabled);
     setExpiresAt(toDatetimeLocalValue(project.shareExpiresAt));
-    setPassword(project.sharePassword ?? "");
+    setPassword(null);
     setUploadSelection(null);
     setUploadProgress(null);
   }
 
-  async function patch(
-    changes: Record<string, unknown>,
-    target = activeRef.current,
-  ) {
+  function closeDialog() {
+    setDialog(null);
+    setActive(null);
+  }
+
+  async function openShare(project: PrototypeProject) {
+    const target = { ...project, shareCode: "" };
+    open(target, "share");
+    try {
+      const response = await fetch(withBasePath(`/api/projects/${project.id}/share`), { cache: "no-store" });
+      const result = await response.json() as { share?: ProjectShareSettings; message?: string };
+      if (!response.ok || !result.share) throw new Error(result.message ?? "无法加载分享设置");
+      if (activeRef.current !== target) return;
+      setActive({ ...target, ...result.share });
+      setShareEnabled(result.share.shareEnabled);
+      setExpiresAt(toDatetimeLocalValue(result.share.shareExpiresAt));
+    } catch (cause) {
+      if (activeRef.current === target) setError(cause instanceof Error ? cause.message : "无法加载分享设置");
+    }
+  }
+
+  async function saveChanges(changes: Record<string, unknown>, appendTags = false) {
+    const target = activeRef.current;
     if (!target) return false;
     setLoading(true);
-    const response = await fetch(withBasePath(`/api/projects/${target.id}`), {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(changes),
-    });
-    const result = await response.json();
-    setLoading(false);
-    if (!response.ok) {
-      setError(result.message ?? "保存失败");
+    setError("");
+    try {
+      const response = await fetch(withBasePath(`/api/projects/${target.id}${appendTags ? "/tags" : ""}`), {
+        method: appendTags ? "POST" : "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(changes),
+      });
+      const result = await response.json() as {
+        project?: PrototypeProject;
+        share?: ProjectShareSettings;
+        tags?: string[];
+        message?: string;
+      };
+      if (!response.ok) throw new Error(result.message ?? "保存失败");
+      setProjects((items) => items.map((item) => {
+        if (item.id !== target.id) return item;
+        if (result.project) return result.project;
+        if (result.share) {
+          const { shareEnabled, shareExpiresAt, shareHasPassword } = result.share;
+          return { ...item, shareEnabled, shareExpiresAt, shareHasPassword };
+        }
+        return { ...item, tags: result.tags ?? item.tags };
+      }));
+      closeDialog();
+      setMessage(appendTags ? "原型标签已添加" : "原型信息已保存");
+      router.refresh();
+      return result;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "保存失败");
       return false;
+    } finally {
+      setLoading(false);
     }
-    setProjects((items) =>
-      items.map((item) =>
-        item.id === target.id
-          ? (result.project ?? {
-              ...item,
-              ...changes,
-              updatedAt: new Date().toISOString(),
-            })
-          : item,
-      ),
-    );
-    setDialog(null);
-    setMessage("原型信息已保存");
-    router.refresh();
-    return (result.project ?? target) as PrototypeProject;
   }
 
   async function saveShare() {
     if (!active) return;
-    const saved = await patch({
-      shareEnabled,
-      shareExpiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-      ...(shareEnabled ? { sharePassword: password } : {}),
-    });
+    const changes = changedProjectShareSettings(active, shareEnabled, expiresAt, password);
+    const saved = Object.keys(changes).length ? await saveChanges(changes) : { project: active };
     if (!saved) return;
-    if (!shareEnabled) return setMessage("分享已关闭");
-    const savedProject = saved as PrototypeProject;
+    closeDialog();
+    const savedProject = { ...active, ...(saved.project ?? saved.share) };
+    if (!savedProject.shareEnabled) return setMessage(changes.shareEnabled === false ? "分享已关闭" : "分享设置已保存，分享已关闭");
     if (await copyText(formatShareDetails(savedProject, `${demoUrl}/share/${savedProject.shareCode}/`))) {
       setMessage(savedProject.sharePassword ? "分享链接和密码已自动复制" : "分享链接已自动复制");
     } else {
@@ -308,7 +332,7 @@ export function AdminProjectsWorkspace({
   async function savePublic() {
     if (!active) return;
     if (publicEnabled && !categoryId) return setError("请选择业务分类");
-    const saved = await patch({
+    const saved = await saveChanges({
       isPublic: publicEnabled,
       ...(publicEnabled ? { categoryId } : {}),
     });
@@ -390,7 +414,7 @@ export function AdminProjectsWorkspace({
     if (!active) return;
     const details = formatShareDetails({
       ...active,
-      sharePassword: password,
+      sharePassword: password ?? active.sharePassword,
       shareExpiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
     }, `${demoUrl}/share/${active.shareCode}/`);
     if (await copyText(details)) setMessage("分享信息已复制");
@@ -604,7 +628,7 @@ export function AdminProjectsWorkspace({
           >
             <header className="modal-header">
               <h2 className="modal-title" id="admin-project-dialog-title">
-                {dialog === "edit"
+                {dialog === "tags" ? "编辑标签" : dialog === "edit"
                   ? "编辑原型"
                   : dialog === "update"
                     ? "更新原型"
@@ -612,13 +636,15 @@ export function AdminProjectsWorkspace({
                       ? "公开设置"
                       : "分享设置"}
               </h2>
-              <button className="icon-button" type="button" aria-label="关闭" onClick={() => setDialog(null)}>
+              <button className="icon-button" type="button" aria-label="关闭" disabled={loading} onClick={closeDialog}>
                 <X size={18} />
               </button>
             </header>
             <div className="modal-body">
               <div className="dialog-form">
-                {dialog === "edit" ? (
+                {dialog === "tags" ? (
+                  <ProjectTagEditor options={tags} existing={active.tags} selected={draftTags} onChange={setDraftTags} disabled={loading} />
+                ) : dialog === "edit" ? (
                   <>
                     <label className="form-field">
                       <span className="form-label">名称</span>
@@ -676,6 +702,8 @@ export function AdminProjectsWorkspace({
                       </label>
                     ) : null}
                   </>
+                ) : !active.shareCode ? (
+                  !error && <span role="status">正在加载分享设置…</span>
                 ) : (
                   <>
                     <div className="share-switch-row">
@@ -706,14 +734,19 @@ export function AdminProjectsWorkspace({
                       <span className="form-label">访问密码</span>
                       <input
                         className="ui-input"
-                        value={password}
+                        value={password ?? active.sharePassword ?? ""}
                         onChange={(event) => setPassword(event.target.value)}
-                        placeholder="留空表示无需密码"
+                        placeholder={active.shareHasPassword && !active.sharePassword && password === null
+                          ? "已设置密码，留空保留"
+                          : "留空表示无需密码"}
                       />
                     </label>
+                    {active.shareHasPassword && !active.sharePassword && password === null && (
+                      <button className="ui-button" type="button" onClick={() => setPassword("")}>移除现有密码</button>
+                    )}
                     <div className="form-field">
                       <span className="share-details-heading"><span className="form-label">分享信息</span><button className="icon-button" type="button" title="复制分享信息" aria-label="复制分享信息" onClick={() => void copyCurrentShareDetails()}><Copy size={15} /></button></span>
-                      <pre className="share-details-preview">{formatShareDetails({ ...active, sharePassword: password, shareExpiresAt: expiresAt ? new Date(expiresAt).toISOString() : null }, `${demoUrl}/share/${active.shareCode}/`)}</pre>
+                      <pre className="share-details-preview">{formatShareDetails({ ...active, sharePassword: password ?? active.sharePassword, shareExpiresAt: expiresAt ? new Date(expiresAt).toISOString() : null }, `${demoUrl}/share/${active.shareCode}/`)}</pre>
                     </div>
                     </> : null}
                   </>
@@ -722,15 +755,17 @@ export function AdminProjectsWorkspace({
               </div>
             </div>
             <footer className="modal-footer">
-              <button className="ui-button" onClick={() => setDialog(null)}>
+              <button className="ui-button" disabled={loading} onClick={closeDialog}>
                 取消
               </button>
               <button
                 className="ui-button ui-button-primary"
-                disabled={loading || (dialog === "update" && !uploadSelection)}
+                disabled={loading || (dialog === "update" && !uploadSelection)
+                  || (dialog === "tags" && !draftTags.length) || (dialog === "share" && !active.shareCode)}
                 onClick={() =>
-                  dialog === "edit"
-                    ? void patch({ name, collaborationDepartmentIds, tags: draftTags })
+                  dialog === "tags" ? void saveChanges({ tags: draftTags }, true)
+                    : dialog === "edit"
+                    ? void saveChanges({ name, collaborationDepartmentIds, tags: draftTags, previousTags: active.tags ?? [] })
                     : dialog === "update"
                       ? void updateFile()
                       : dialog === "public"

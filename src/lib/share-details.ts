@@ -1,4 +1,27 @@
 import type { PrototypeProject } from "@/lib/types";
+import { toDatetimeLocalValue } from "@/lib/datetime-local";
+
+export function projectShareSettings(project: PrototypeProject) {
+  return {
+    shareCode: project.shareCode,
+    shareEnabled: project.shareEnabled,
+    shareExpiresAt: project.shareExpiresAt,
+    shareHasPassword: project.shareHasPassword,
+    sharePassword: project.sharePassword ?? null,
+  };
+}
+
+export type ProjectShareSettings = ReturnType<typeof projectShareSettings>;
+
+export function changedProjectShareSettings(project: PrototypeProject, enabled: boolean, expiresAt: string, password: string | null) {
+  return {
+    ...(enabled !== project.shareEnabled ? { shareEnabled: enabled } : {}),
+    ...(expiresAt !== toDatetimeLocalValue(project.shareExpiresAt)
+      ? { shareExpiresAt: expiresAt ? new Date(expiresAt).toISOString() : null }
+      : {}),
+    ...(enabled && password !== null ? { sharePassword: password } : {}),
+  };
+}
 
 export function formatShareDetails(
   project: Pick<PrototypeProject, "name" | "shareExpiresAt" | "sharePassword">,

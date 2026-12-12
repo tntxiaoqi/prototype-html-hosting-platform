@@ -182,7 +182,7 @@ export async function listProjectsForDepartments(
   });
 }
 
-export async function getProjectById(projectId: string): Promise<(PrototypeProject & { currentVersion: number }) | null> {
+export async function getProjectById(projectId: string, client?: PoolClient): Promise<(PrototypeProject & { currentVersion: number }) | null> {
   if (isDemoMode) {
     const project = demoStore.projects.find((item) => item.id === projectId && !item.deletedAt);
     return project ? {
@@ -191,7 +191,8 @@ export async function getProjectById(projectId: string): Promise<(PrototypeProje
       currentVersion: demoStore.currentVersions.get(project.id)?.version ?? 1,
     } : null;
   }
-  const result = await query(`${projectSelect} where p.id = $1 and p.deleted_at is null`, [projectId]);
+  const statement = `${projectSelect} where p.id = $1 and p.deleted_at is null`;
+  const result = await (client ? client.query(statement, [projectId]) : query(statement, [projectId]));
   const row = result.rows[0];
   return row ? { ...mapProject(row, true), currentVersion: Number(row.current_version ?? 1) } : null;
 }

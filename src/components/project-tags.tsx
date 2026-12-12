@@ -23,13 +23,17 @@ export function ProjectTagList({ tags }: { tags: string[] | undefined }) {
   </ul>;
 }
 
-export function ProjectTagEditor({ options, selected, onChange, disabled }: TagSelection & { disabled: boolean }) {
+export function ProjectTagEditor({ options, selected, onChange, disabled, existing = [] }: TagSelection & {
+  disabled: boolean;
+  existing?: string[];
+}) {
   const [query, setQuery] = useState("");
   const tag = projectTagKey(query);
-  const matches = options.filter((option) => !selected.includes(option) && option.includes(tag));
-  const canAdd = isProjectTag(tag) && !selected.includes(tag);
+  const assigned = new Set([...existing, ...selected]);
+  const matches = options.filter((option) => !assigned.has(option) && option.includes(tag));
+  const canAdd = isProjectTag(tag) && !assigned.has(tag);
   const isNew = canAdd && !options.includes(tag);
-  const full = selected.length >= maxProjectTags;
+  const full = assigned.size >= maxProjectTags;
 
   function add(value: string) {
     onChange([...selected, value]);
@@ -39,6 +43,7 @@ export function ProjectTagEditor({ options, selected, onChange, disabled }: TagS
   return (
     <fieldset className="project-tag-editor" disabled={disabled}>
       <legend className="form-label">原型标签</legend>
+      <ProjectTagList tags={existing} />
       {selected.length > 0 && <div className="project-tag-list">
         {selected.map((value) => <button className="project-tag-chip" key={value} type="button" aria-label={`移除标签 ${value}`}
           onClick={() => onChange(selected.filter((item) => item !== value))}>{value}<X size={12} aria-hidden="true" /></button>)}

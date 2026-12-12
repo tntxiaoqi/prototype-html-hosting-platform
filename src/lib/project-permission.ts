@@ -6,6 +6,15 @@ import { getAllowedDepartmentIds, getProjectAccessDepartmentIds } from "@/lib/de
 import { isDemoMode } from "@/lib/env";
 import type { PrototypeProject, UserProfile } from "@/lib/types";
 
+export async function lockActiveProjectActor(client: PoolClient, actor: UserProfile) {
+  const { rows: [user] } = await client.query<Pick<UserProfile, "role" | "departmentId">>(
+    `select role, department_id as "departmentId" from users
+      where id = $1 and status = 'active' and not must_change_password for share`,
+    [actor.id],
+  );
+  return user ? { ...actor, ...user } : null;
+}
+
 export async function canManageProject(
   user: UserProfile,
   project: Pick<PrototypeProject, "ownerId" | "departmentId">,
@@ -37,5 +46,5 @@ export async function canViewProject(
 }
 
 export async function canDownloadProject(user: UserProfile, project: PrototypeProject) {
-  return canManageProject(user, project);
+  return canViewProject(user, project);
 }

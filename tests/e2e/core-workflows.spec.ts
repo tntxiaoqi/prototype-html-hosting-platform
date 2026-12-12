@@ -771,7 +771,8 @@ test("管理员可创建人员并一次性复制完整登录信息", async ({ co
   await expect(modal.getByText("部门名称", { exact: true })).toBeVisible();
 });
 
-test("邀请码注册后可查看本部门原型且部门管理员不能越权", async ({ page }) => {
+test("邀请码注册后可操作本部门原型且部门管理员不能越权", async ({ context, page }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/register");
   const captchaResponse = await page.request.get(`/api/auth/captcha?e2e=${Date.now()}`);
   expect(captchaResponse.ok()).toBeTruthy();
@@ -803,9 +804,33 @@ test("邀请码注册后可查看本部门原型且部门管理员不能越权",
   const card = page.locator(".prototype-card");
   await expect(card).toHaveCount(1);
   await expect(card).toContainText("内容发布协作平台");
-  await expect(card.getByRole("button", { name: "下载原型" })).toHaveCount(0);
+  const actions = card.getByRole("group", { name: "原型操作" });
+  await actions.getByRole("button", { name: "复制原型 ID" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("project-3");
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    actions.getByRole("button", { name: "下载原型" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("内容发布协作平台.html");
+  await expect(actions.getByRole("button", { name: "分享", exact: true })).toBeVisible();
   const departmentPage = await page.request.get("/admin/projects");
   expect(await departmentPage.text()).not.toContain("m2Jf7Qz1");
+
+  await page.getByTitle("列表视图").click();
+  const row = page.getByRole("row").filter({ hasText: "内容发布协作平台" });
+  const rowActions = row.getByRole("group", { name: "原型操作" });
+  for (const name of ["复制原型 ID", "下载原型", "分享", "编辑"]) {
+    await expect(rowActions.getByRole("button", { name, exact: true })).toBeVisible();
+  }
+  await rowActions.getByRole("button", { name: "编辑", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "编辑标签" });
+  const tagInput = editor.getByRole("searchbox", { name: "搜索或添加标签" });
+  await tagInput.fill("验收");
+  await tagInput.press("Enter");
+  await editor.getByRole("button", { name: "确认", exact: true }).click();
+  await expect(editor).toHaveCount(0);
+  await expect(row.getByRole("list", { name: "原型标签" })).toHaveText("验收");
+  await page.getByTitle("卡片视图").click();
   await card.getByRole("link", { name: "版本历史" }).click();
   await expect(page.getByRole("heading", { name: "V1 变更报告" })).toBeVisible();
   await expect(page.getByRole("switch")).toHaveCount(0);
