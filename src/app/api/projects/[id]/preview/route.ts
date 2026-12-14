@@ -15,14 +15,14 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   if (!user) return NextResponse.json({ message: "请先登录" }, { status: 401 });
   const { id } = await context.params;
   const project = await getProjectById(id);
-  if (!project || !(await canViewProject(user, project))) {
+  if (!project) {
     return NextResponse.json({ message: "原型不存在或无权查看" }, { status: 404 });
   }
   return NextResponse.json({
     preview: {
       status: project.previewStatus,
       url: project.previewUrl,
-      error: project.previewError,
+      error: await canViewProject(user, project) ? project.previewError : null,
       size: project.previewSize,
       updatedAt: project.updatedAt,
     },

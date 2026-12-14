@@ -24,6 +24,8 @@ export async function GET(request: Request) {
         and (p.owner_id = $1 or p.department_id = any($2::uuid[]) or exists (
           select 1 from project_collaboration_departments cd
            where cd.project_id = p.id and cd.department_id = any($2::uuid[])
+        ) or exists (
+          select 1 from project_access_requests r where r.project_id = p.id and r.requester_id = $1 and r.status = 'approved'
         ))
         and ($3::text is null or strpos(lower(p.name), lower($3)) > 0)
         and ($4::text is null or lower(d.name) = lower($4) or d.id::text = lower($4))

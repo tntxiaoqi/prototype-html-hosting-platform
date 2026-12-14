@@ -1,7 +1,6 @@
 import { getCurrentUser } from "@/lib/auth";
-import { decideProjectAccess } from "@/lib/access-policy";
+import { canViewProject } from "@/lib/project-permission";
 import { getProjectByCode } from "@/lib/data";
-import { getProjectAccessDepartmentIds } from "@/lib/department-scope";
 import { withBasePath } from "@/lib/app-path";
 import { getProjectHtml, recordProjectVisit } from "@/lib/project-content";
 import { prototypeHtmlResponse, redirectToLogin, viewerAnnotationScope, viewerAnnotationVersion, viewerMessagePage } from "@/lib/viewer-response";
@@ -17,14 +16,7 @@ export async function GET(
   if (!project) {
     return viewerMessagePage({ title: "原型不存在", message: "链接无效或原型已被删除。", code: 404 });
   }
-  const allowedDepartmentIds = await getProjectAccessDepartmentIds(user);
-  const decision = decideProjectAccess({
-    actor: user,
-    project,
-    route: "public",
-    allowedDepartmentIds,
-  });
-  if (!decision.allowed) {
+  if (!project.isPublic && !await canViewProject(user, project)) {
     return viewerMessagePage({ title: "原型未公开", message: "该原型当前未在公开广场开放。", code: 403 });
   }
   const accessType = user.id === project.ownerId ? "owner" : user.role === "user" ? "public" : "admin";

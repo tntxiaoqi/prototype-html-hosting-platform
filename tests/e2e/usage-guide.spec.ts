@@ -45,6 +45,19 @@ test("成员可在窄屏从顶栏打开图文指南并查看原图", async ({ pa
   await expect(original.locator("img")).toHaveJSProperty("complete", true);
   await original.close();
 
+  await contents.getByRole("link", { name: "跨部门协作授权" }).click();
+  expect(new URL(page.url()).hash).toBe("#cross-department-access");
+  const accessGuide = page.getByRole("region", { name: "跨部门协作授权" });
+  await expect(accessGuide.getByRole("heading", { name: "跨部门协作授权" })).toBeInViewport();
+  await expect(accessGuide.getByRole("link", { name: "部门原型", exact: true })).toHaveAttribute("href", `${basePath}/admin/projects`);
+  await expect(accessGuide.getByRole("link", { name: "站内信", exact: true })).toHaveAttribute("href", `${basePath}/notifications`);
+  const accessImages = accessGuide.getByRole("img");
+  await expect(accessImages).toHaveCount(3);
+  for (const screenshot of await accessImages.all()) {
+    await screenshot.scrollIntoViewIfNeeded();
+    await expect.poll(() => screenshot.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  }
+
   const overflow = await page.evaluate(() => {
     const content = document.querySelector(".content-scroll");
     return content ? content.scrollWidth - content.clientWidth : Infinity;

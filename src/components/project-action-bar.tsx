@@ -2,6 +2,7 @@
 
 import { Download, Edit3, Eye, RefreshCw, Share2, Trash2 } from "lucide-react";
 import { CopyProjectIdButton } from "@/components/copy-project-id-button";
+import { AccessManager } from "@/components/project-access";
 import { ProjectDocumentsLink } from "@/components/project-documents-link";
 import { ProjectFollowButton, type useProjectFollows } from "@/components/project-follow";
 import { ProjectVersionHistoryLink } from "@/components/project-version-history-link";
@@ -49,6 +50,7 @@ export function ProjectActionBar({ projectId, name, follows, edit, share, downlo
           <Download aria-hidden="true" /><span className="action-label">下载</span>
         </button>
         <CopyProjectIdButton projectId={projectId} onMessage={onMessage} />
+        {management && <AccessManager projectId={projectId} name={name} />}
         {management && <button className="danger" type="button" title="删除" aria-label={`删除原型 ${name}`} onClick={management.remove}>
           <Trash2 aria-hidden="true" /><span className="action-label">删除</span>
         </button>}

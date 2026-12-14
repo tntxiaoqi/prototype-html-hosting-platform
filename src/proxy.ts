@@ -5,6 +5,9 @@ function preserveVersionHistoryLink(request: NextRequest) {
   const headers = new Headers(request.headers);
   headers.delete("x-prototype-history-return-to");
   const { pathname, searchParams } = request.nextUrl;
+  if (/^\/notifications\/access\/[0-9a-f-]{36}$/.test(pathname)) {
+    headers.set("x-prototype-history-return-to", withBasePath(pathname));
+  }
   if (/^\/(?:admin\/)?projects\/[a-z0-9-]{1,80}\/versions$/.test(pathname)) {
     const version = searchParams.get("version");
     if (version && /^[1-9]\d{0,9}$/.test(version)) {

@@ -131,7 +131,7 @@ test("manager opens each version and retries an analysis from either workspace",
 test("department viewers can read version history without analysis settings", async ({ page }) => {
   await login(page, "product01");
   await page.goto("/admin/projects");
-  const card = page.locator(".prototype-card").first();
+  const card = page.locator(".prototype-card").filter({ hasText: "内容发布协作平台" });
   await expect(card.getByRole("link", { name: "版本历史" })).toBeVisible();
   await page.getByTitle("列表视图").click();
   await page.getByRole("link", { name: "版本历史" }).first().click();

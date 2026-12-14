@@ -14,8 +14,8 @@ export async function register() {
   startProjectNotificationWorker();
   const { startDocumentNotificationWorker } = await import("@/lib/document-notifications");
   startDocumentNotificationWorker();
-  const { startAnnotationMentionWorker } = await import("@/lib/annotation-mention-notifications");
-  startAnnotationMentionWorker();
+  const { startInboxDeliveryWorker } = await import("@/lib/inbox-dingtalk");
+  startInboxDeliveryWorker();
   const { startDocumentImageCleanup } = await import("@/lib/project-document-images");
   startDocumentImageCleanup();
   const { startTemplateCleanup } = await import("@/lib/templates");

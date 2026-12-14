@@ -116,6 +116,7 @@ export function AppShell({ user, children, showNotifications = false }: {
   const workspace = historyWorkspace(pathname);
   const trail = workspace
     ? [...routeTrails[workspace], "版本历史"]
+    : pathname.startsWith("/notifications/access/") ? ["站内信", "原型查看申请"]
     : pathname.startsWith("/templates/")
       ? [...routeTrails["/templates"], "模板预览"]
       : routeTrails[pathname] ?? [routeTitles[pathname] ?? "工作区"];

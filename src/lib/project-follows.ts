@@ -10,11 +10,14 @@ interface ProjectFollowRow {
   department_id: string;
   owner_id: string;
   collaboration_department_ids: string[];
+  granted: boolean;
 }
 
 export async function listFollowedProjects(user: UserProfile) {
   const result = await query<ProjectFollowRow>(
     `select f.project_id, p.department_id, p.owner_id,
+            exists (select 1 from project_access_requests r where r.project_id = p.id and r.requester_id = f.user_id
+                    and r.status = 'approved') as granted,
             array(select c.department_id from project_collaboration_departments c where c.project_id = p.id)
               as collaboration_department_ids
        from project_follows f join projects p on p.id = f.project_id
@@ -24,7 +27,7 @@ export async function listFollowedProjects(user: UserProfile) {
   if (!result.rows.length) return [];
   const departments = await getProjectAccessDepartmentIds(user);
   return result.rows
-    .filter((row) => row.owner_id === user.id || departments.has(row.department_id) ||
+    .filter((row) => row.granted || row.owner_id === user.id || departments.has(row.department_id) ||
       row.collaboration_department_ids.some((id) => departments.has(id)))
     .map((row) => row.project_id);
 }

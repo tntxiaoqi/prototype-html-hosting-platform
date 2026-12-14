@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
-import { decideProjectAccess } from "@/lib/access-policy";
+import { canViewProject } from "@/lib/project-permission";
 import { getProjectByCode } from "@/lib/data";
-import { getProjectAccessDepartmentIds } from "@/lib/department-scope";
 import { getProjectAsset } from "@/lib/project-content";
 import { prototypeAssetResponse, redirectToLogin, viewerAnnotationScope, viewerAnnotationVersion } from "@/lib/viewer-response";
 
@@ -15,13 +14,7 @@ export async function GET(
   const { code, asset } = await context.params;
   const project = await getProjectByCode(code, "public");
   if (!project) return new NextResponse("资源不存在", { status: 404 });
-  const decision = decideProjectAccess({
-    actor: user,
-    project,
-    route: "public",
-    allowedDepartmentIds: await getProjectAccessDepartmentIds(user),
-  });
-  if (!decision.allowed) return new NextResponse("无权访问", { status: 403 });
+  if (!project.isPublic && !await canViewProject(user, project)) return new NextResponse("无权访问", { status: 403 });
   try {
     const assetPath = asset.join("/");
     return prototypeAssetResponse(

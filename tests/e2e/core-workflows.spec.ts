@@ -802,6 +802,9 @@ test("邀请码注册后可操作本部门原型且部门管理员不能越权",
   await departmentProjects.click();
   await expect(page).toHaveURL(/\/admin\/projects$/);
   const card = page.locator(".prototype-card");
+  await expect(card).toHaveCount(4);
+  await expect(page.getByRole("button", { name: "申请查看", exact: true })).toHaveCount(3);
+  await page.getByLabel("仅看有权限的").check();
   await expect(card).toHaveCount(1);
   await expect(card).toContainText("内容发布协作平台");
   const actions = card.getByRole("group", { name: "原型操作" });

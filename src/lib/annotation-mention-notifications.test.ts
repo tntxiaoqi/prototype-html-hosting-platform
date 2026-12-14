@@ -20,7 +20,7 @@ vi.mock("@/lib/dingtalk-config", () => ({
 const { query, getPool } = await import("@/lib/db");
 const { listAnnotationMentionCandidates, saveProjectAnnotation } = await import("@/lib/project-annotations");
 const { listUserNotifications } = await import("@/lib/user-notifications");
-const { processNextAnnotationMention } = await import("@/lib/annotation-mention-notifications");
+const { processNextInboxDelivery } = await import("@/lib/inbox-dingtalk");
 
 // Use an isolated database with the current migrations applied.
 it.skipIf(!databaseUrl)("saves mentions and retries DingTalk delivery without duplicating inbox entries", async () => {
@@ -92,21 +92,21 @@ it.skipIf(!databaseUrl)("saves mentions and retries DingTalk delivery without du
     expect((await listUserNotifications(product.id)).unreadCount).toBe(1);
     await query("delete from user_dingtalk_bindings where user_id = $1", [design.id]);
 
-    expect(await processNextAnnotationMention(request)).toBe(true);
-    expect(await processNextAnnotationMention(request)).toBe(true);
-    expect(await processNextAnnotationMention(request)).toBe(false);
+    expect(await processNextInboxDelivery(request)).toBe(true);
+    expect(await processNextInboxDelivery(request)).toBe(true);
+    expect(await processNextInboxDelivery(request)).toBe(false);
     expect(delivered).toHaveLength(1);
     expect(delivered[0]).toMatchObject({
       userid_list: "ding-data", msg: { action_card: {
         title: "你在批注中被提及", single_url: "https://manage.test/platform/projects/" + projectId + "/review?version=1&annotation=" + annotationId,
       } },
     });
-    await query(`update annotation_mention_dingtalk_jobs jobs set available_at = now()
+    await query(`update inbox_dingtalk_jobs jobs set available_at = now()
       from user_notifications n where jobs.notification_id = n.id and n.project_id = $1 and jobs.status = 'queued'`, [projectId]);
-    expect(await processNextAnnotationMention(request)).toBe(true);
+    expect(await processNextInboxDelivery(request)).toBe(true);
     expect(delivered).toHaveLength(2);
     const { rows } = await query(
-      `select n.user_id, jobs.status, jobs.attempts from annotation_mention_dingtalk_jobs jobs
+      `select n.user_id, jobs.status, jobs.attempts from inbox_dingtalk_jobs jobs
        join user_notifications n on n.id = jobs.notification_id where n.project_id = $1`,
       [projectId],
     );

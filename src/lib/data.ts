@@ -4,6 +4,7 @@ import { withBasePath } from "@/lib/app-path";
 import { demoStore, getDemoProjectStorageBytes, getDemoStats } from "@/lib/demo-store";
 import { isDemoMode } from "@/lib/env";
 import { decryptSharePassword } from "@/lib/share-password-crypto";
+import type { AccessRequest, DirectoryProject } from "@/lib/project-access-types";
 import type {
   BusinessCategory,
   Department,
@@ -12,6 +13,7 @@ import type {
   PlatformStats,
   PrototypeGroup,
   PrototypeProject,
+  PublicProject,
   UserProfile,
 } from "@/lib/types";
 import { DEFAULT_USER_STORAGE_QUOTA_BYTES } from "@/lib/storage-quota";
@@ -138,12 +140,57 @@ export async function listProjectsForOwner(ownerId: string): Promise<PrototypePr
   return result.rows.map((row) => mapProject(row, true));
 }
 
-export async function listPublicProjects(): Promise<PrototypeProject[]> {
+function publicProject({ id, publicCode, name, ownerName, departmentName, categoryId, categoryName,
+  previewUrl, previewStatus, visitCount, updatedAt }: PrototypeProject): PublicProject {
+  return { id, publicCode, name, ownerName, departmentName, categoryId, categoryName,
+    previewUrl, previewStatus, visitCount, updatedAt };
+}
+
+export async function listPublicProjects(): Promise<PublicProject[]> {
   if (isDemoMode) return demoStore.projects
     .filter((project) => !project.deletedAt && project.isPublic)
-    .map((project) => ({ ...project, sharePassword: undefined }));
+    .map(publicProject);
   const result = await query(`${projectSelect} where p.deleted_at is null and p.is_public = true order by p.updated_at desc`);
-  return result.rows.map((row) => mapProject(row));
+  return result.rows.map((row) => publicProject(mapProject(row)));
+}
+
+export async function listProjectDirectory(
+  actorId: string, departments: ReadonlySet<string>, managed: ReadonlySet<string>,
+): Promise<DirectoryProject[]> {
+  const canManage = (owner: string, department: string) => owner === actorId || managed.has(department);
+
+  function entry(project: PrototypeProject, request?: Pick<AccessRequest, "id" | "status">): DirectoryProject {
+    const { id, name, ownerName, departmentId, departmentName, collaborationDepartmentIds,
+      tags, updatedAt, previewUrl, previewStatus, isPublic, categoryName, visitCount } = project;
+    if (canManage(project.ownerId, departmentId)) return project;
+    if (departments.has(departmentId) || collaborationDepartmentIds?.some((id) => departments.has(id))
+        || request?.status === "approved") {
+      return { ...project, shareCode: "", sharePassword: undefined };
+    }
+    return { locked: true, id, name, ownerName, departmentId, departmentName, collaborationDepartmentIds,
+      tags, updatedAt, previewUrl, previewStatus, isPublic, categoryName, visitCount,
+      requestStatus: request?.status ?? null, requestId: request?.id ?? null };
+  }
+
+  if (isDemoMode) {
+    const latest = new Map<string, AccessRequest>();
+    for (const request of demoStore.accessRequests) {
+      if (request.requesterId === actorId && !latest.has(request.projectId)) latest.set(request.projectId, request);
+    }
+    return demoStore.projects.filter((p) => !p.deletedAt).map((p) => entry({
+      ...p, sharePassword: demoStore.sharePasswords.get(p.id) ?? null,
+    }, latest.get(p.id)));
+  }
+  const { rows } = await query(
+    `select project.*, latest.id as request_id, latest.status as request_status
+       from (${projectSelect} where p.deleted_at is null) project
+       left join lateral (
+         select id, status from project_access_requests
+          where requester_id = $1 and project_id = project.id order by created_at desc, id desc limit 1
+       ) latest on true order by project.updated_at desc, project.id`, [actorId],
+  );
+  return rows.map((row) => entry(mapProject(row, canManage(row.owner_id, row.department_id)),
+    row.request_id ? { id: row.request_id, status: row.request_status } : undefined));
 }
 
 export async function listProjectsForDepartments(

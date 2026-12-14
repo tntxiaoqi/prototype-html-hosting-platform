@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   Copy,
@@ -10,6 +10,8 @@ import {
   Grid2X2,
   List,
   LoaderCircle,
+  LockKeyhole,
+  Clock3,
   PanelLeft,
   RefreshCw,
   Search,
@@ -19,6 +21,8 @@ import {
 import { PlatformSelect } from "@/components/platform-select";
 import { Pagination } from "@/components/pagination";
 import { ProjectActionBar, ProjectPreviewRetry } from "@/components/project-action-bar";
+import { RequestAccessDialog } from "@/components/project-access";
+import type { DirectoryProject, LockedProject } from "@/lib/project-access-types";
 import { ProjectFollowFeedback, useProjectFollows } from "@/components/project-follow";
 import { ProjectCollaborationSelect } from "@/components/project-multi-select";
 import { ProjectTagEditor, ProjectTagFilter, ProjectTagList } from "@/components/project-tags";
@@ -72,16 +76,16 @@ function descendantIds(departments: Department[], root: string) {
   return ids;
 }
 
-function isInDepartment(project: PrototypeProject, departmentIds: ReadonlySet<string>) {
+function isInDepartment(project: DirectoryProject, departmentIds: ReadonlySet<string>) {
   return departmentIds.has(project.departmentId)
     || Boolean(project.collaborationDepartmentIds?.some((id) => departmentIds.has(id)));
 }
 
 export function AdminProjectsWorkspace({
   initialProjects,
+  applicant,
   departments,
   managedDepartmentIds,
-  collaborationDepartments,
   actorId,
   canManageAllDepartments,
   categories,
@@ -89,10 +93,10 @@ export function AdminProjectsWorkspace({
   teamReview,
   canManage,
 }: {
-  initialProjects: PrototypeProject[];
+  initialProjects: DirectoryProject[];
+  applicant: { name: string; departmentName: string };
   departments: Department[];
   managedDepartmentIds: string[];
-  collaborationDepartments: Department[];
   actorId: string;
   canManageAllDepartments: boolean;
   categories: BusinessCategory[];
@@ -112,6 +116,9 @@ export function AdminProjectsWorkspace({
   const [listPageSize, setListPageSize] = useState(20);
   const [search, setSearch] = useState("");
   const [followedOnly, setFollowedOnly] = useState(false);
+  const [accessibleOnly, setAccessibleOnly] = useState(false);
+  const [requestTargetId, setRequestTargetId] = useState<string | null>(null);
+  const requestTarget = projects.find((item) => item.id === requestTargetId);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [active, setActiveState] = useState<PrototypeProject | null>(null);
   const activeRef = useRef<PrototypeProject | null>(null);
@@ -132,12 +139,6 @@ export function AdminProjectsWorkspace({
   const follows = useProjectFollows();
   const followedIds = follows.projectIds;
 
-  const pendingPreviewIds = projects
-    .filter((project) => project.previewStatus === "pending")
-    .map((project) => project.id)
-    .sort()
-    .join(",");
-
   if (projectsSource !== initialProjects) {
     setProjectsSource(initialProjects);
     setProjects(initialProjects);
@@ -149,6 +150,35 @@ export function AdminProjectsWorkspace({
     return () => window.removeEventListener("focus", refreshVisits);
   }, [router]);
 
+  function setActive(project: PrototypeProject | null) {
+    activeRef.current = project;
+    setActiveState(project);
+  }
+
+  const allowedDepartmentIds = useMemo(() => new Set(managedDepartmentIds), [managedDepartmentIds]);
+  const departmentScopes = useMemo(() => new Map(departments.map(({ id }) =>
+    [id, descendantIds(departments, id)])), [departments]);
+  const departmentCounts = useMemo(() => new Map([...departmentScopes].map(([id, scope]) =>
+    [id, projects.filter((project) => isInDepartment(project, scope)).length])), [departmentScopes, projects]);
+  const tags = useMemo(() => collectProjectTags(projects), [projects]);
+  const activeTags = useMemo(() => selectedTags.filter((tag) => tags.includes(tag)), [selectedTags, tags]);
+  const visible = useMemo(() => {
+    const deptIds = departmentScopes.get(departmentId);
+    const keyword = search.trim().toLowerCase();
+    return projects.filter((project) =>
+      (!deptIds || isInDepartment(project, deptIds)) &&
+      (!accessibleOnly || !project.locked) &&
+      (!followedOnly || (!project.locked && followedIds?.has(project.id))) &&
+      project.name.toLowerCase().includes(keyword) &&
+      activeTags.every((tag) => project.tags?.includes(tag)),
+    );
+  }, [accessibleOnly, activeTags, departmentId, departmentScopes, followedIds, followedOnly, projects, search]);
+  const pageSize = view === "card" ? cardPageSize : listPageSize;
+  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
+  const safePage = Math.min(page, pageCount);
+  const pagedProjects = visible.slice((safePage - 1) * pageSize, safePage * pageSize);
+  const pendingPreviewIds = pagedProjects.filter((project) => project.previewStatus === "pending")
+    .map((project) => project.id).sort().join(",");
   useEffect(() => {
     if (!pendingPreviewIds) return;
     const ids = pendingPreviewIds.split(",");
@@ -195,28 +225,6 @@ export function AdminProjectsWorkspace({
     };
   }, [pendingPreviewIds]);
 
-  function setActive(project: PrototypeProject | null) {
-    activeRef.current = project;
-    setActiveState(project);
-  }
-
-  const allowedDepartmentIds = useMemo(() => new Set(managedDepartmentIds), [managedDepartmentIds]);
-  const tags = useMemo(() => collectProjectTags(projects), [projects]);
-  const activeTags = useMemo(() => selectedTags.filter((tag) => tags.includes(tag)), [selectedTags, tags]);
-  const visible = useMemo(() => {
-    const deptIds = departmentId ? descendantIds(departments, departmentId) : null;
-    const keyword = search.trim().toLowerCase();
-    return projects.filter((project) =>
-      (!deptIds || isInDepartment(project, deptIds)) &&
-      (!followedOnly || followedIds?.has(project.id)) &&
-      project.name.toLowerCase().includes(keyword) &&
-      activeTags.every((tag) => project.tags?.includes(tag)),
-    );
-  }, [activeTags, departmentId, departments, followedIds, followedOnly, projects, search]);
-  const pageSize = view === "card" ? cardPageSize : listPageSize;
-  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
-  const safePage = Math.min(page, pageCount);
-  const pagedProjects = visible.slice((safePage - 1) * pageSize, safePage * pageSize);
   const downloadUrl = (project: PrototypeProject) => withBasePath(`/api/projects/${project.id}/download`);
   const canManageProject = (project: PrototypeProject) => project.ownerId === actorId
     || canManageAllDepartments || (canManage && allowedDepartmentIds.has(project.departmentId));
@@ -225,7 +233,25 @@ export function AdminProjectsWorkspace({
     return teamReview ? withBasePath(projectReviewPath(project.id)) : `${demoUrl}/project/${project.publicCode}/`;
   }
 
-  function renderActions(project: PrototypeProject) {
+  function projectLink(project: DirectoryProject, className: string, children: ReactNode, label?: string) {
+    return project.locked
+      ? <button type="button" className={`${className} locked-project-link`} aria-label={label}
+          onClick={() => setRequestTargetId(project.id)}>{children}</button>
+      : <a className={className} href={projectUrl(project)} target="_blank" rel="noreferrer" aria-label={label}>{children}</a>;
+  }
+
+  function renderRequestAction(project: LockedProject) {
+    const pending = project.requestStatus === "pending";
+    return <div className="project-action-bar locked-project-actions">
+      <button type="button" className="ui-button" onClick={() => setRequestTargetId(project.id)}>
+        {pending ? <Clock3 size={15} /> : <LockKeyhole size={15} />}
+        {pending ? "申请中" : project.requestStatus === "rejected" ? "重新申请" : "申请查看"}
+      </button>
+    </div>;
+  }
+
+  function renderActions(project: DirectoryProject) {
+    if (project.locked) return renderRequestAction(project);
     const canManage = canManageProject(project);
     const management = canManage ? {
       update: () => open(project, "update"),
@@ -446,7 +472,7 @@ export function AdminProjectsWorkspace({
           >
             <span>{item.name}</span>
             <b>
-              {projects.filter((project) => isInDepartment(project, descendantIds(departments, item.id))).length}
+              {departmentCounts.get(item.id)}
             </b>
           </button>
           {renderDepartments(item.id, depth + 1)}
@@ -485,6 +511,11 @@ export function AdminProjectsWorkspace({
             </label>
             <div className="department-project-filters">
               <label className="project-follow-filter">
+                <input type="checkbox" checked={accessibleOnly}
+                  onChange={(event) => { setAccessibleOnly(event.target.checked); setPage(1); }} />
+                仅看有权限的
+              </label>
+              <label className="project-follow-filter">
                 <input type="checkbox" checked={followedOnly} disabled={!followedIds}
                   onChange={(event) => { setFollowedOnly(event.target.checked); setPage(1); }} />
                 我关注的
@@ -521,13 +552,7 @@ export function AdminProjectsWorkspace({
             {pagedProjects.map((project, index) => (
               <article className="prototype-card" key={project.id}>
                 <div className="prototype-preview-shell">
-                  <a
-                    className="prototype-preview"
-                    href={projectUrl(project)}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={`打开原型 ${project.name}`}
-                  >
+                  {projectLink(project, "prototype-preview", <>
                     {project.previewUrl ? (
                       <Image src={project.previewUrl} alt="" fill sizes="360px" loading={index < 12 ? "eager" : "lazy"} unoptimized />
                     ) : (
@@ -537,14 +562,15 @@ export function AdminProjectsWorkspace({
                       </span>
                     )}
                     <i><Eye size={14} />{project.visitCount}</i>
-                  </a>
-                  {project.previewStatus === "failed" && canManageProject(project) && <ProjectPreviewRetry retry={() => void retryPreview(project)} />}
+                  </>, `${project.locked ? "查看申请信息" : "打开原型"} ${project.name}`)}
+                  {!project.locked && project.previewStatus === "failed" && canManageProject(project) && <ProjectPreviewRetry retry={() => void retryPreview(project)} />}
                 </div>
                 <div className="prototype-card-body">
                   <div className="prototype-title-row">
-                    <a className="prototype-name" href={projectUrl(project)} target="_blank" rel="noreferrer">{project.name}</a>
+                    {projectLink(project, "prototype-name", project.name)}
                     <span className="prototype-title-tags">
-                      <span className={`status-tag${project.shareEnabled ? " status-tag-primary" : ""}`}>{project.shareEnabled ? "已共享" : "未共享"}</span>
+                      {project.locked ? <span className="status-tag">{project.requestStatus === "rejected" ? "已拒绝" : project.requestStatus === "revoked" ? "已撤销" : "未授权"}</span>
+                        : <span className={`status-tag${project.shareEnabled ? " status-tag-primary" : ""}`}>{project.shareEnabled ? "已共享" : "未共享"}</span>}
                       <span className={`status-tag${project.isPublic ? " status-tag-success" : ""}`}>{project.isPublic ? "已公开" : "未公开"}</span>
                     </span>
                   </div>
@@ -581,19 +607,15 @@ export function AdminProjectsWorkspace({
                   <tr key={project.id}>
                     <td>{(safePage - 1) * pageSize + index + 1}</td>
                     <td>
-                      <a
-                        className="table-link"
-                        href={projectUrl(project)}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        {project.name}
-                      </a>
+                      {projectLink(project, "table-link directory-table-link", <>
+                        {project.previewUrl && <Image src={project.previewUrl} width={52} height={32} alt="" unoptimized />}
+                        <span>{project.name}</span>
+                      </>)}
                       <ProjectTagList tags={project.tags} />
                       {project.previewStatus === "failed" && (
                         <div className="table-preview-failure">
                           <span>预览图生成失败</span>
-                          {canManageProject(project) && <ProjectPreviewRetry retry={() => void retryPreview(project)} />}
+                          {!project.locked && canManageProject(project) && <ProjectPreviewRetry retry={() => void retryPreview(project)} />}
                         </div>
                       )}
                     </td>
@@ -602,7 +624,7 @@ export function AdminProjectsWorkspace({
                     <td>
                       {project.isPublic ? project.categoryName : "未公开"}
                     </td>
-                    <td>{project.shareEnabled ? (canManageProject(project) ? <span className="table-share-cell"><a className="table-share-link" href={`${demoUrl}/share/${project.shareCode}/`} target="_blank" rel="noreferrer" title={`${demoUrl}/share/${project.shareCode}/`}><Share2 size={13} /><span>{demoUrl}/share/{project.shareCode}/</span></a><button className="icon-button table-copy-share" type="button" title="复制分享链接和密码" onClick={() => void copyShare(project)}><Copy size={14} /></button></span> : "已开启") : "已关闭"}</td>
+                    <td>{project.locked ? "—" : project.shareEnabled ? (canManageProject(project) ? <span className="table-share-cell"><a className="table-share-link" href={`${demoUrl}/share/${project.shareCode}/`} target="_blank" rel="noreferrer" title={`${demoUrl}/share/${project.shareCode}/`}><Share2 size={13} /><span>{demoUrl}/share/{project.shareCode}/</span></a><button className="icon-button table-copy-share" type="button" title="复制分享链接和密码" onClick={() => void copyShare(project)}><Copy size={14} /></button></span> : "已开启") : "已关闭"}</td>
                     <td>{project.visitCount}</td>
                     <td>{formatDate(project.updatedAt)}</td>
                     <td>{renderActions(project)}</td>
@@ -617,6 +639,15 @@ export function AdminProjectsWorkspace({
       </div>
 
       <ConfirmDialog open={Boolean(deleteTarget)} title={deleteTarget ? `将“${deleteTarget.name}”移入回收站？` : "移入回收站？"} description="回收期间原型和分享链接将暂停访问。有删除权限的人可以从回收站恢复。" confirmLabel="移入回收站" onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) void remove(deleteTarget); }} />
+
+      {requestTarget?.locked && <RequestAccessDialog project={requestTarget} applicant={applicant}
+        onClose={() => setRequestTargetId(null)} onSubmit={(request) => {
+          setProjects((items) => items.map((item) => item.id === request.projectId && item.locked
+            ? { ...item, requestStatus: "pending" as const, requestId: request.id } : item));
+          setRequestTargetId(null);
+          setMessage("申请已提交，请等待审批");
+          router.refresh();
+        }} />}
 
       {dialog && active ? (
         <div className="modal-backdrop">
@@ -655,7 +686,7 @@ export function AdminProjectsWorkspace({
                       />
                     </label>
                     <ProjectCollaborationSelect
-                      departments={collaborationDepartments}
+                      departments={departments}
                       primaryId={active.departmentId}
                       selected={collaborationDepartmentIds}
                       onChange={setCollaborationDepartmentIds}

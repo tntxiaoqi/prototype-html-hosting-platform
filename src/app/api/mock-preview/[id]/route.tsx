@@ -1,4 +1,6 @@
 import { ImageResponse } from "next/og";
+import { getCurrentUser } from "@/lib/auth";
+import { isDemoMode } from "@/lib/env";
 import { getProjectById } from "@/lib/data";
 import { demoStore } from "@/lib/demo-store";
 
@@ -7,6 +9,9 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
+  if (!isDemoMode || !await getCurrentUser()) return new Response(null, { status: 401 });
+  const project = await getProjectById(id);
+  if (!project) return new Response(null, { status: 404 });
   const preview = demoStore.previewFiles.get(id);
   if (preview) {
     return new Response(Uint8Array.from(preview).buffer, {
@@ -16,7 +21,6 @@ export async function GET(
       },
     });
   }
-  const project = await getProjectById(id);
   const name = project?.name ?? "产品原型";
   return new ImageResponse(
     <div style={{ width: "100%", height: "100%", display: "flex", background: "#f5f7fa", color: "#223355", fontFamily: "sans-serif" }}>

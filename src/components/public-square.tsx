@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarClock, Eye, FileCode2, LoaderCircle, Search } from "lucide-react";
-import type { BusinessCategory, PrototypeProject } from "@/lib/types";
+import type { BusinessCategory, PublicProject } from "@/lib/types";
 import { Pagination } from "@/components/pagination";
 
 function formatDate(value: string) {
@@ -17,7 +17,7 @@ function formatDate(value: string) {
 }
 
 export function PublicSquare({ projects, categories, demoUrl }: {
-  projects: PrototypeProject[];
+  projects: PublicProject[];
   categories: BusinessCategory[];
   demoUrl: string;
 }) {

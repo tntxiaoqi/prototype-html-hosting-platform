@@ -4,9 +4,10 @@ import type { PoolClient } from "pg";
 import { query } from "@/lib/db";
 import { demoStore } from "@/lib/demo-store";
 import { isDemoMode } from "@/lib/env";
+import type { AccessNotificationKind } from "@/lib/project-access-types";
 
 export interface UserNotification {
-  kind?: "annotation_mention";
+  kind?: "annotation_mention" | AccessNotificationKind;
   id: string;
   projectId: string;
   version: number;
@@ -39,7 +40,7 @@ interface NotificationRow {
 
 function mapNotification(row: NotificationRow): UserNotification {
   return {
-    ...(row.kind === "annotation_mention" ? { kind: "annotation_mention" as const } : {}),
+    ...(row.kind === "annotation_mention" || row.kind?.startsWith("access_") ? { kind: row.kind as UserNotification["kind"] } : {}),
     id: row.id,
     projectId: row.project_id,
     version: row.version,
@@ -74,6 +75,7 @@ export async function createProjectUpdateNotifications(client: PoolClient, proje
        join projects p on p.id = f.project_id
       where f.project_id = $1
         and (u.id = p.owner_id or u.role = 'super_admin'
+          or exists (select 1 from project_access_requests r where r.project_id = p.id and r.requester_id = u.id and r.status = 'approved')
           or u.department_id in (select department_id from direct_departments)
           or exists (select 1 from user_departments ud join direct_departments d using (department_id) where ud.user_id = u.id)
           or (u.role = 'admin' and (
@@ -91,7 +93,7 @@ export async function createProjectUpdateNotifications(client: PoolClient, proje
 }
 
 export async function unreadNotificationCount(userId: string) {
-  if (isDemoMode) return demoStore.annotationNotifications.filter((entry) =>
+  if (isDemoMode) return demoStore.notifications.filter((entry) =>
     entry.userId === userId && !entry.notification.readAt).length;
   const { rows } = await query<{ unread_count: string }>(
     "select count(*)::text as unread_count from user_notifications where user_id = $1 and read_at is null",
@@ -102,7 +104,7 @@ export async function unreadNotificationCount(userId: string) {
 
 export async function listUserNotifications(userId: string, limit = 50, cursor: string | null = null): Promise<NotificationPage> {
   if (isDemoMode) {
-    const items = demoStore.annotationNotifications.filter((entry) => entry.userId === userId).map((entry) => entry.notification);
+    const items = demoStore.notifications.filter((entry) => entry.userId === userId).map((entry) => entry.notification);
     const offset = cursor ? items.findIndex((item) => item.id === cursor) + 1 : 0;
     const notifications = cursor && !offset ? [] : items.slice(offset, offset + limit);
     return {
@@ -128,7 +130,7 @@ export async function listUserNotifications(userId: string, limit = 50, cursor: 
 
 export async function markNotificationRead(userId: string, id: string) {
   if (isDemoMode) {
-    const entry = demoStore.annotationNotifications.find((item) => item.userId === userId && item.notification.id === id);
+    const entry = demoStore.notifications.find((item) => item.userId === userId && item.notification.id === id);
     if (!entry) return false;
     entry.notification.readAt ??= new Date().toISOString();
     return true;
@@ -140,7 +142,7 @@ export async function markNotificationRead(userId: string, id: string) {
 export async function markAllNotificationsRead(userId: string) {
   if (isDemoMode) {
     const readAt = new Date().toISOString();
-    for (const item of demoStore.annotationNotifications) {
+    for (const item of demoStore.notifications) {
       if (item.userId === userId) item.notification.readAt ??= readAt;
     }
     return;

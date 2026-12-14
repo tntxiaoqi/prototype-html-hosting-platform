@@ -36,11 +36,14 @@ export async function canViewProject(
   if (allowed.has(project.departmentId)) return true;
   if (isDemoMode) {
     const storedProject = demoStore.projects.find((item) => item.id === project.id);
-    return storedProject?.collaborationDepartmentIds?.some((id) => allowed.has(id)) ?? false;
+    return Boolean(storedProject?.collaborationDepartmentIds?.some((id) => allowed.has(id))) ||
+      demoStore.accessRequests.some((r) => r.projectId === project.id && r.requesterId === user.id && r.status === "approved");
   }
   const statement = `select 1 from project_collaboration_departments
-                     where project_id = $1 and department_id = any($2::uuid[]) limit 1`;
-  const params = [project.id, [...allowed]];
+                     where project_id = $1 and department_id = any($2::uuid[])
+                     union all select 1 from project_access_requests
+                     where project_id = $1 and requester_id = $3 and status = 'approved' limit 1`;
+  const params = [project.id, [...allowed], user.id];
   const result = await (client ? client.query(statement, params) : query(statement, params));
   return Boolean(result.rowCount);
 }

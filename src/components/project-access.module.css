@@ -1,0 +1,83 @@
+.dialog {
+  --inset: clamp(16px, 4vw, 24px);
+  margin: auto;
+  padding: 0;
+  width: min(480px, calc(100vw - 28px));
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  color: var(--text);
+  box-shadow: 0 16px 48px rgba(15, 35, 68, .2);
+  overflow-wrap: anywhere;
+}
+
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog::backdrop { background: rgba(15, 29, 51, .45); }
+.dialog p, .review p { margin: 0; }
+
+.dialog > header {
+  flex: none;
+  min-height: 56px;
+  padding: 6px var(--inset);
+}
+
+.dialog > header button { margin-right: -6px; }
+
+.dialog > :global(.modal-body) {
+  flex: 0 1 auto;
+  padding: 20px var(--inset);
+  overscroll-behavior: contain;
+}
+
+.dialog > footer {
+  flex: none;
+  padding: 14px var(--inset) 16px;
+  gap: 10px;
+}
+
+.dialog > footer :global(.ui-button) {
+  min-width: 72px;
+  height: 36px;
+  padding-inline: 16px;
+  font-size: 14px;
+  border-radius: 6px;
+}
+
+.dialog .requestBody {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+.project strong { font-size: 15px; line-height: 24px; }
+.people {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 14px;
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 21px;
+}
+.people dt { color: var(--text-weak); }
+.people dd { margin: 0; color: var(--text-muted); }
+.requestBody .hint { margin-top: -4px; color: var(--text-weak); line-height: 20px; }
+.requestBody :global(.form-label) { font-weight: 500; }
+.requestBody :global(.form-field) { min-width: 0; gap: 8px; }
+.requestBody textarea { min-width: 0; border-radius: 6px; }
+
+.dialog .reason, .review .reason { height: auto; padding: 9px 12px; resize: vertical; font: inherit; }
+.hint, .info span { color: var(--text-muted); font-size: 13px; line-height: 1.7; }
+.info, .decisions { display: grid; gap: 8px; }
+.info p { white-space: pre-wrap; }
+.info strong { color: var(--text-strong); }
+.actions, .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions { justify-content: flex-end; }
+.decisions { margin-top: 12px; }
+.item, .review { padding: 16px; border: 1px solid var(--divider); border-radius: 8px; }
+.review { max-width: 640px; margin: 0 auto; overflow-wrap: anywhere; }
+.review h2 { margin: 0 0 16px; font-size: 17px; }
+.review > .actions { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--divider); }

@@ -76,6 +76,11 @@ export interface PrototypeProject {
   updatedAt: string;
 }
 
+export type PublicProject = Pick<PrototypeProject,
+  "id" | "publicCode" | "name" | "ownerName" | "departmentName" | "categoryId" | "categoryName" |
+  "previewUrl" | "previewStatus" | "visitCount" | "updatedAt"
+>;
+
 export type TrashedProject = Pick<PrototypeProject, "id" | "name" | "ownerName" | "departmentName"> & {
   deletedAt: string;
   deletedByName: string | null;

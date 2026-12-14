@@ -134,7 +134,7 @@ test("协作部门可查看同一原型，标签匹配原型自身且取交集",
   const outside = await browser.newPage();
   await login(outside, "designer01");
   await outside.goto("/admin/projects");
-  await expect(outside.locator(".prototype-card").filter({ hasText: "内容发布协作平台" })).toHaveCount(0);
+  await expect(outside.locator(".prototype-card").filter({ hasText: "内容发布协作平台" }).getByRole("button", { name: "申请查看" })).toBeVisible();
   expect((await outside.request.get("/project/P5cd8Nw4/")).status()).toBe(403);
   expect((await outside.request.get("/api/projects/project-3/download")).status()).toBe(404);
   expect((await outside.request.get("/api/projects/project-3/share")).status()).toBe(404);

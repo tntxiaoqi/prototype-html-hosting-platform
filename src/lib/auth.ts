@@ -58,6 +58,9 @@ export async function requireUser() {
   const user = await getCurrentUser({ allowMustChangePassword: true });
   if (!user) {
     const returnTo = (await headers()).get("x-prototype-history-return-to");
+    if (returnTo && /^\/(?:[\w-]+\/)*notifications\/access\/[0-9a-f-]{36}$/.test(returnTo)) {
+      redirect(`/login?returnTo=${encodeURIComponent(returnTo)}`);
+    }
     if (returnTo && /^\/(?:[\w-]+\/)*(?:admin\/)?projects\/[a-z0-9-]{1,80}\/versions\?version=[1-9]\d{0,9}$/.test(returnTo)) {
       redirect(`/login?returnTo=${encodeURIComponent(returnTo)}`);
     }

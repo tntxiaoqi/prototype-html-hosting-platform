@@ -105,14 +105,15 @@ export function NotificationsInbox({ initial }: { initial: NotificationPage }) {
                   className="ui-button ui-button-sm"
                   href={item.viewerUrl}
                   prefetch={false}
-                  aria-label={item.kind === "annotation_mention" ? "查看批注" : `查看 ${item.projectName} V${item.version}`}
+                  aria-label={item.kind?.startsWith("access_") ? `查看申请 ${item.projectName}`
+                    : item.kind === "annotation_mention" ? "查看批注" : `查看 ${item.projectName} V${item.version}`}
                   onNavigate={(event) => {
                     if (item.readAt && item.kind !== "annotation_mention") return;
                     event.preventDefault();
                     void openNotification(item);
                   }}
                 >
-                  {item.kind === "annotation_mention" ? "查看批注" : "查看原型"}
+                  {item.kind?.startsWith("access_") ? "查看申请" : item.kind === "annotation_mention" ? "查看批注" : "查看原型"}
                 </Link>
               </li>
             ))}

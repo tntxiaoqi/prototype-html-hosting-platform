@@ -62,6 +62,7 @@ export async function enqueueDocumentNotification(client: PoolClient, event: Doc
          left join project_document_follows df on df.document_id = $2 and df.user_id = u.id
         where (not $3 or b.bound_at is not null) and (
           u.id = p.owner_id or u.role = 'super_admin'
+          or exists (select 1 from project_access_requests r where r.project_id = p.id and r.requester_id = u.id and r.status = 'approved')
           or u.department_id in (select department_id from associated)
           or exists (select 1 from user_departments ud join associated d using (department_id) where ud.user_id = u.id)
           or (u.role = 'admin' and (

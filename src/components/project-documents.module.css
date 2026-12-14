@@ -568,6 +568,24 @@
 }
 
 @media (max-width: 480px) {
+  .detailHeading > .actions {
+    gap: 6px;
+  }
+
+  .detailHeading > .actions :global(.ui-button) {
+    padding-inline: 8px;
+    min-height: 40px;
+  }
+
+  .detailHeading > .actions svg {
+    display: none;
+  }
+
+  .preview {
+    margin-top: 12px;
+    padding-top: 12px;
+  }
+
   .creationActions {
     position: relative;
   }
