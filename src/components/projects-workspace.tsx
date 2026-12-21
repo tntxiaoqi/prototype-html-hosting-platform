@@ -31,6 +31,7 @@ import { ProjectCollaborationSelect } from "@/components/project-multi-select";
 import { ProjectTagEditor, ProjectTagFilter, ProjectTagList } from "@/components/project-tags";
 import { SuccessMessage } from "@/components/success-message";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ProjectDeleteDialog } from "@/components/project-delete-dialog";
 import {
   PrototypeUploadPicker,
   PrototypeUploadProgressBar,
@@ -429,20 +430,6 @@ export function ProjectsWorkspace({
     setMessage("分组已删除");
   }
 
-  async function removeProject(project: PrototypeProject) {
-    const response = await fetch(withBasePath(`/api/projects/${project.id}`), { method: "DELETE" });
-    if (response.ok) {
-      setProjects((items) => items.filter((item) => item.id !== project.id));
-      setDeleteTarget(null);
-      setMessage("原型已移入回收站");
-      router.refresh();
-    }
-    else {
-      setDeleteTarget(null);
-      setError((await response.json()).message ?? "删除失败");
-    }
-  }
-
   async function retryPreview(project: PrototypeProject) {
     setProjects((items) => items.map((item) => item.id === project.id
       ? { ...item, previewStatus: "pending", previewError: null }
@@ -678,7 +665,18 @@ export function ProjectsWorkspace({
         {filteredProjects.length ? <Pagination total={filteredProjects.length} page={safePage} pageSize={pageSize} pageSizeOptions={view === "card" ? [12, 24, 48] : [20, 50, 100]} onPageChange={setPage} onPageSizeChange={(value) => { if (view === "card") setCardPageSize(value); else setListPageSize(value); setPage(1); }} /> : null}
       </div>
 
-      <ConfirmDialog open={Boolean(deleteTarget)} title={deleteTarget?.type === "project" ? `将“${deleteTarget.item.name}”移入回收站？` : deleteTarget ? `删除“${deleteTarget.item.name}”？` : "确认删除？"} description={deleteTarget?.type === "group" ? "分组删除后无法恢复，请先确认分组内没有原型。" : "回收期间原型和分享链接将暂停访问。有删除权限的人可以从回收站恢复。"} confirmLabel={deleteTarget?.type === "project" ? "移入回收站" : undefined} onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget?.type === "group") void removeGroup(deleteTarget.item); if (deleteTarget?.type === "project") void removeProject(deleteTarget.item); }} />
+      {deleteTarget?.type === "group" && <ConfirmDialog open title={`删除“${deleteTarget.item.name}”？`}
+        description="分组删除后无法恢复，请先确认分组内没有原型。"
+        onCancel={() => setDeleteTarget(null)} onConfirm={() => void removeGroup(deleteTarget.item)} />}
+      {deleteTarget?.type === "project" && <ProjectDeleteDialog project={deleteTarget.item}
+        onClose={() => setDeleteTarget(null)}
+        onUpdate={() => { setDeleteTarget(null); openUpload(deleteTarget.item); }}
+        onDeleted={() => {
+          setProjects((items) => items.filter((item) => item.id !== deleteTarget.item.id));
+          setDeleteTarget(null);
+          setMessage("原型已移入回收站");
+          router.refresh();
+        }} />}
 
       {dialog === "upload" ? <Modal title={activeProject ? "更新原型" : "上传原型"} onClose={closeDialog} footer={<><button className="ui-button" onClick={closeDialog}>取消</button><button className="ui-button ui-button-primary" disabled={loading || !uploadSelection} onClick={() => void uploadSelected()}><UploadCloud size={16} />{loading ? "正在处理..." : activeProject ? "确认更新" : "确认上传"}</button></>}>
         <div className="dialog-form">

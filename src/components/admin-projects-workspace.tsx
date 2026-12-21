@@ -27,7 +27,7 @@ import { ProjectFollowFeedback, useProjectFollows } from "@/components/project-f
 import { ProjectCollaborationSelect } from "@/components/project-multi-select";
 import { ProjectTagEditor, ProjectTagFilter, ProjectTagList } from "@/components/project-tags";
 import { SuccessMessage } from "@/components/success-message";
-import { ConfirmDialog } from "@/components/confirm-dialog";
+import { ProjectDeleteDialog } from "@/components/project-delete-dialog";
 import {
   PrototypeUploadPicker,
   PrototypeUploadProgressBar,
@@ -396,21 +396,6 @@ export function AdminProjectsWorkspace({
     }
   }
 
-  async function remove(project: PrototypeProject) {
-    const response = await fetch(withBasePath(`/api/projects/${project.id}`), {
-      method: "DELETE",
-    });
-    if (response.ok) {
-      setProjects((items) => items.filter((item) => item.id !== project.id));
-      setDeleteTarget(null);
-      setMessage("原型已移入回收站");
-      router.refresh();
-    } else {
-      setDeleteTarget(null);
-      setError((await response.json()).message ?? "删除失败");
-    }
-  }
-
   async function retryPreview(project: PrototypeProject) {
     setProjects((items) => items.map((item) => item.id === project.id
       ? { ...item, previewStatus: "pending", previewError: null }
@@ -638,7 +623,15 @@ export function AdminProjectsWorkspace({
         {visible.length ? <Pagination total={visible.length} page={safePage} pageSize={pageSize} pageSizeOptions={view === "card" ? [12, 24, 48] : [20, 50, 100]} onPageChange={setPage} onPageSizeChange={(value) => { if (view === "card") setCardPageSize(value); else setListPageSize(value); setPage(1); }} /> : null}
       </div>
 
-      <ConfirmDialog open={Boolean(deleteTarget)} title={deleteTarget ? `将“${deleteTarget.name}”移入回收站？` : "移入回收站？"} description="回收期间原型和分享链接将暂停访问。有删除权限的人可以从回收站恢复。" confirmLabel="移入回收站" onCancel={() => setDeleteTarget(null)} onConfirm={() => { if (deleteTarget) void remove(deleteTarget); }} />
+      {deleteTarget && <ProjectDeleteDialog project={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onUpdate={() => { setDeleteTarget(null); open(deleteTarget, "update"); }}
+        onDeleted={() => {
+          setProjects((items) => items.filter((item) => item.id !== deleteTarget.id));
+          setDeleteTarget(null);
+          setMessage("原型已移入回收站");
+          router.refresh();
+        }} />}
 
       {requestTarget?.locked && <RequestAccessDialog project={requestTarget} applicant={applicant}
         onClose={() => setRequestTargetId(null)} onSubmit={(request) => {

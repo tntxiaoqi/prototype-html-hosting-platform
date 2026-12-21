@@ -4463,6 +4463,11 @@ button {
   background: var(--danger-surface);
 }
 
+.confirm-dialog-icon.notice {
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
 .confirm-dialog-body h3 {
   margin: 0;
   color: var(--text-strong);

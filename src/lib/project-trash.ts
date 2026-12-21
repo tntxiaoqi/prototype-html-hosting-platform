@@ -5,6 +5,7 @@ import { query, withTransaction } from "@/lib/db";
 import { demoStore } from "@/lib/demo-store";
 import { getAllowedDepartmentIds } from "@/lib/department-scope";
 import { isDemoMode } from "@/lib/env";
+import { hasDemoCollaboratorDocuments } from "@/lib/project-documents-demo";
 import { canManageProject } from "@/lib/project-permission";
 import type { TrashedProject, UserProfile } from "@/lib/types";
 
@@ -29,30 +30,52 @@ export async function listTrashedProjects(actor: UserProfile): Promise<TrashedPr
   return rows.map((row) => ({ ...row, deletedAt: row.deletedAt.toISOString() }));
 }
 
-export async function setProjectTrashed(actor: UserProfile, id: string, trashed: boolean) {
+type TrashAction = "check" | "trash" | "restore";
+type TrashResult = "ok" | "unavailable" | "blocked";
+
+export async function runProjectTrashAction(actor: UserProfile, id: string, action: TrashAction): Promise<TrashResult> {
+  const trashed = action === "trash";
   if (isDemoMode) {
     const user = demoStore.users.find((item) => item.id === actor.id && item.status === "active" && !item.mustChangePassword);
     const project = demoStore.projects.find((item) => item.id === id);
-    if (!user || !project || !(await canManageProject(user, project))) return false;
-    if (Boolean(project.deletedAt) === trashed) return true;
+    if (!user || !project || !(await canManageProject(user, project))) return "unavailable";
+    if (action === "check" && project.deletedAt) return "unavailable";
+    if (action !== "check" && Boolean(project.deletedAt) === trashed) return "ok";
+    if (action !== "restore" && hasDemoCollaboratorDocuments(id, project.ownerId)) return "blocked";
+    if (action === "check") return "ok";
     project.deletedAt = trashed ? new Date().toISOString() : null;
     project.deletedByName = trashed ? user.name : null;
     if (trashed) project.shareVersion += 1;
-    return true;
+    return "ok";
   }
-  if (!z.uuid().safeParse(id).success) return false;
-  return withTransaction(async (client) => {
+  if (!z.uuid().safeParse(id).success) return "unavailable";
+  return withTransaction<TrashResult>(async (client) => {
     const { rows: [profile] } = await client.query<Pick<UserProfile, "name" | "role" | "departmentId">>(
       `select name, role, department_id as "departmentId"
          from users where id = $1 and status = 'active' and not must_change_password for share`, [actor.id],
     );
-    if (!profile) return false;
+    if (!profile) return "unavailable";
     const { rows: [project] } = await client.query<{ ownerId: string; departmentId: string; deletedAt: Date | null }>(
       `select owner_id as "ownerId", department_id as "departmentId", deleted_at as "deletedAt"
-         from projects where id = $1 for update`, [id],
+         from projects where id = $1 ${action === "check" ? "for share" : "for update"}`, [id],
     );
-    if (!project || !(await canManageProject({ ...actor, ...profile }, project, client))) return false;
-    if (Boolean(project.deletedAt) === trashed) return true;
+    if (!project || !(await canManageProject({ ...actor, ...profile }, project, client))) return "unavailable";
+    if (action === "check" && project.deletedAt) return "unavailable";
+    if (action !== "check" && Boolean(project.deletedAt) === trashed) return "ok";
+    if (action !== "restore") {
+      // Document writes lock the same project. Check after acquiring it so a concurrent upload is visible.
+      const { rowCount } = await client.query(
+        `select 1 from project_documents d
+          where d.project_id = $1 and d.deleted_at is null and d.current_version is not null
+            and (d.created_by is distinct from $2 or exists (
+              select 1 from project_document_versions v
+               where v.document_id = d.id and v.edited_by is distinct from $2
+            )) limit 1`,
+        [id, project.ownerId],
+      );
+      if (rowCount) return "blocked";
+      if (action === "check") return "ok";
+    }
     if (trashed) {
       await client.query(
         "update projects set deleted_at = now(), deleted_by = $2, deleted_by_name = $3, share_version = share_version + 1 where id = $1",
@@ -66,6 +89,6 @@ export async function setProjectTrashed(actor: UserProfile, id: string, trashed:
     } else {
       await client.query("update projects set deleted_at = null, deleted_by = null, deleted_by_name = null where id = $1", [id]);
     }
-    return true;
+    return "ok";
   });
 }

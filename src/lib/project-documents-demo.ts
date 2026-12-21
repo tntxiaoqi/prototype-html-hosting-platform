@@ -16,6 +16,7 @@ import type { StoredDocumentShare } from "@/lib/project-document-shares";
 import type { UserProfile } from "@/lib/types";
 
 interface DemoDocumentVersion extends DocumentVersion, DocumentContent {
+  editorId: string;
   kind: DocumentKind;
   tags: string[];
 }
@@ -45,6 +46,17 @@ function demoDocuments() {
     globalThis.__prototypeDemoDocuments.set(demoStore.htmlFiles, store);
   }
   return store;
+}
+
+export function hasDemoCollaboratorDocuments(projectId: string, ownerId: string) {
+  for (const doc of demoDocuments().values()) {
+    if (doc.projectId !== projectId || !doc.currentVersion) continue;
+    if (doc.createdBy !== ownerId) return true;
+    for (const version of doc.versions.values()) {
+      if (version.editorId !== ownerId) return true;
+    }
+  }
+  return false;
 }
 
 export async function demoProjectContext(actor: UserProfile, projectId?: string, documentId?: string) {
@@ -143,7 +155,7 @@ export async function saveDemoDocument(
     };
     documents.set(doc.id, doc);
   }
-  const saved = { ...content, version, editedBy: user.name, editedAt: new Date().toISOString() };
+  const saved = { ...content, version, editorId: user.id, editedBy: user.name, editedAt: new Date().toISOString() };
   doc.currentVersion = version;
   doc.lastVersion = version;
   doc.versions.set(version, saved);

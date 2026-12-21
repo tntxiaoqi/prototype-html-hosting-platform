@@ -9,7 +9,7 @@ import { isDemoMode } from "@/lib/env";
 import { collaborationDepartmentIdsSchema, InvalidCollaborationDepartments, resolveCollaborationDepartments, saveCollaborationDepartments } from "@/lib/project-collaboration";
 import { canManageProject, canViewProject, lockActiveProjectActor } from "@/lib/project-permission";
 import { maxProjectTags, mergeProjectTagEdits, projectTagsSchema } from "@/lib/project-tags";
-import { setProjectTrashed } from "@/lib/project-trash";
+import { runProjectTrashAction } from "@/lib/project-trash";
 import { rejectInvalidOrigin } from "@/lib/security";
 import { readRequestJson } from "@/lib/request-json";
 import { projectShareSettings } from "@/lib/share-details";
@@ -220,7 +220,14 @@ export async function DELETE(request: Request, context: { params: Promise<{ id: 
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ message: "请先登录" }, { status: 401 });
   const { id } = await context.params;
-  if (!await setProjectTrashed(user, id, true)) {
+  const result = await runProjectTrashAction(user, id, "trash");
+  if (result === "blocked") {
+    return NextResponse.json({
+      code: "PROJECT_HAS_COLLABORATOR_DOCUMENTS",
+      message: "已有其他成员上传或编辑文档，暂时无法删除原型。您可以更新原型，保留已有文档。",
+    }, { status: 409 });
+  }
+  if (result === "unavailable") {
     return NextResponse.json({ message: "原型不存在或无权操作" }, { status: 404 });
   }
   return NextResponse.json({ ok: true });
