@@ -12,7 +12,7 @@ import styles from "./project-access.module.css";
 const format = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Shanghai" });
 const statusNames = { pending: "待审批", approved: "已通过", rejected: "已拒绝", revoked: "已撤销" };
 
-function AccessDialog({ title, children, onClose, busy }: {
+export function AccessDialog({ title, children, onClose, busy }: {
   title: string; children: ReactNode; onClose: () => void; busy?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);

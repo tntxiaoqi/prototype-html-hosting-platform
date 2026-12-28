@@ -5,6 +5,7 @@ import { normalizeBasePath, prefixWithBasePath, urlUnderBase, withBasePath as ap
 import { env } from "@/lib/env";
 import { platformLogoPath } from "@/lib/brand";
 import { VISITOR_COOKIE } from "@/lib/visitor-session";
+import { readPrototypePrd } from "@/lib/prototype-prd";
 
 export function escapeHtml(value: string) {
   return value
@@ -80,9 +81,26 @@ function withAnnotationToolbar(html: string, version: number | undefined, annota
   return injectViewerScript(html, `<script async src="${escapeHtml(scriptUrl)}" data-prototype-version="${version}"${scopeAttribute}></script>`);
 }
 
+type PrdViewerMode = "managed" | "readonly";
+
+function withPrdViewerMode(html: string, mode: PrdViewerMode, knownPrd = false) {
+  if (!knownPrd && readPrototypePrd(html) === null) return html;
+  const managed = mode === "managed";
+  const origin = escapeHtml(new URL(env.manageUrl).origin);
+  const marker = managed ? `<meta name="prototype-prd-managed" content="${origin}">`
+    : '<meta name="prototype-prd-readonly" content="1">';
+  const styles = managed ? "#prd-panel,#prd-open,#prd-divider,#compact-view" : "#prd-edit,#prd-save-local,#prd-editor,#prd-conflict";
+  const bridgeUrl = new URL(appPath("/project/prd-review-bridge.js"), env.demoUrl).href;
+  const bridge = managed ? `<script defer src="${escapeHtml(bridgeUrl)}" data-review-origin="${origin}"></script>` : "";
+  return injectViewerScript(html, marker + `<style>${styles}{display:none!important}</style>` + bridge);
+}
+
 export function prototypeHtmlResponse(
   html: string,
-  options: { basePath: string; visitorId?: string; forceBase?: boolean; annotationVersion?: number; annotationScope?: string; teamReviewBridge?: boolean },
+  options: {
+    basePath: string; visitorId?: string; forceBase?: boolean; annotationVersion?: number;
+    annotationScope?: string; teamReviewBridge?: boolean; prdMode?: PrdViewerMode; knownPrd?: boolean;
+  },
 ) {
   const original = withBasePath(html, options.basePath, options.forceBase);
   let body = withAnnotationToolbar(original, options.annotationVersion, options.annotationScope);
@@ -91,6 +109,7 @@ export function prototypeHtmlResponse(
     const scriptUrl = new URL(appPath("/project/annotation-bridge.js"), env.demoUrl).href;
     body = injectViewerScript(body, `<script defer src="${escapeHtml(scriptUrl)}" data-review-origin="${escapeHtml(origin)}"></script>`);
   }
+  if (options.prdMode) body = withPrdViewerMode(body, options.prdMode, options.knownPrd);
   const response = new NextResponse(body, {
     headers: {
       "content-type": "text/html; charset=utf-8",
@@ -133,12 +152,15 @@ export function assetContentType(assetPath: string) {
 
 export function prototypeAssetResponse(
   content: Uint8Array, assetPath: string, visitorId?: string, annotationVersion?: number, annotationScope?: string,
+  prdMode?: PrdViewerMode,
 ) {
   let body: BodyInit = Buffer.from(content);
-  if (annotationVersion !== undefined && /\.html?$/i.test(assetPath)) {
+  if ((annotationVersion !== undefined || prdMode) && /\.html?$/i.test(assetPath)) {
     try {
       const html = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(content);
-      body = withAnnotationToolbar(html, annotationVersion, annotationScope);
+      const annotated = withAnnotationToolbar(html, annotationVersion, annotationScope);
+      const transformed = prdMode ? withPrdViewerMode(annotated, prdMode) : annotated;
+      if (transformed !== html) body = transformed;
     } catch {
       // Serve the original bytes for content that cannot be safely decoded.
     }

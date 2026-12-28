@@ -13,6 +13,7 @@ import { DEFAULT_USER_STORAGE_QUOTA_BYTES } from "@/lib/storage-quota";
 import type { TemplateSummary } from "@/lib/template-types";
 import type { UserNotification } from "@/lib/user-notifications";
 import type { AccessRequest } from "@/lib/project-access-types";
+import type { LockConfirmation, ProjectLockRequest, ProjectResponsible } from "@/lib/project-lock-types";
 
 interface DemoStore {
   accessRequests: AccessRequest[];
@@ -39,6 +40,11 @@ interface DemoStore {
   sharePasswords: Map<string, string>;
   currentVersions: Map<string, { version: number; uploadedAt: string; uploadedBy: string }>;
   archivedVersions: Map<string, { version: number; uploadedAt: string; uploadedBy: string; project: PrototypeProject }[]>;
+  projectResponsibles: Map<string, ProjectResponsible[]>;
+  projectLockRequests: Map<string, ProjectLockRequest[]>;
+  projectLockConfirmations: Map<string, LockConfirmation[]>;
+  responsibles: Map<string, string[]>;
+  lockRequests: Map<string, ProjectLockRequest & { confirmations: LockConfirmation[] }>;
 }
 
 function createStore(): DemoStore {
@@ -292,6 +298,11 @@ function createStore(): DemoStore {
     sharePasswords: new Map([["project-1", "prototype_demo"]]),
     currentVersions: new Map(),
     archivedVersions: new Map(),
+    projectResponsibles: new Map(),
+    projectLockRequests: new Map(),
+    projectLockConfirmations: new Map(),
+    responsibles: new Map(),
+    lockRequests: new Map(),
     templates: new Map(),
   };
 }
@@ -305,6 +316,11 @@ demoStore.accessRequests ??= [];
 demoStore.notifications ??= [];
 demoStore.currentVersions ??= new Map();
 demoStore.archivedVersions ??= new Map();
+  demoStore.projectResponsibles ??= new Map();
+  demoStore.projectLockRequests ??= new Map();
+  demoStore.projectLockConfirmations ??= new Map();
+  demoStore.responsibles ??= new Map();
+  demoStore.lockRequests ??= new Map();
 demoStore.templates ??= new Map();
 demoStore.users.forEach((user) => {
   user.storageQuotaBytes ??= DEFAULT_USER_STORAGE_QUOTA_BYTES;
@@ -332,6 +348,11 @@ export function resetDemoStore() {
   demoStore.projects = fresh.projects;
   demoStore.currentVersions = fresh.currentVersions;
   demoStore.archivedVersions = fresh.archivedVersions;
+  demoStore.projectResponsibles = fresh.projectResponsibles;
+  demoStore.projectLockRequests = fresh.projectLockRequests;
+  demoStore.projectLockConfirmations = fresh.projectLockConfirmations;
+  demoStore.responsibles = fresh.responsibles;
+  demoStore.lockRequests = fresh.lockRequests;
   demoStore.templates = fresh.templates;
   demoStore.notifications = fresh.notifications;
   demoStore.accessRequests = fresh.accessRequests;

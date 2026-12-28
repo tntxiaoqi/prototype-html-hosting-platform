@@ -71,9 +71,13 @@ export interface PrototypeProject {
   shareHasPassword: boolean;
   sharePassword?: string | null;
   shareVersion: number;
+  lockedVersion?: number | null;
+  lockedAt?: string | null;
+  lockedByName?: string | null;
   visitCount: number;
   createdAt: string;
   updatedAt: string;
+  currentVersion?: number;
 }
 
 export type PublicProject = Pick<PrototypeProject,

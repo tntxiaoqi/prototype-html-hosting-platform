@@ -14,6 +14,7 @@ import {
 import { canDownloadProject } from "@/lib/project-permission";
 import type { PrototypeAsset } from "@/lib/prototype-upload";
 import type { PrototypeProject } from "@/lib/types";
+import { getVersionProject } from "@/lib/version-history";
 
 export const maxDuration = 60;
 
@@ -47,15 +48,20 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   if (!project || !(await canDownloadProject(user, project))) {
     return NextResponse.json({ message: "原型不存在或无权下载" }, { status: 404 });
   }
+  const effectiveVersion = project.lockedVersion ?? project.currentVersion;
+  const displayProject = effectiveVersion === project.currentVersion
+    ? project
+    : await getVersionProject(project, effectiveVersion);
+  if (!displayProject) return NextResponse.json({ message: "锁定版本不存在" }, { status: 404 });
 
   try {
-    const html = project.sourceKind === "html";
+    const html = displayProject.sourceKind === "html";
     const content = html
-      ? (isDemoMode ? await readDemoHtml(project) : new Uint8Array(await readStoredFile(project.htmlPath)))
+      ? (isDemoMode ? await readDemoHtml(displayProject) : new Uint8Array(await readStoredFile(displayProject.htmlPath)))
       : await createPrototypeZip(
-          isDemoMode ? await readDemoBundle(project) : await readStoredPrototypeBundle(project.htmlPath),
+          isDemoMode ? await readDemoBundle(displayProject) : await readStoredPrototypeBundle(displayProject.htmlPath),
         );
-    const fileName = projectDownloadName(project);
+    const fileName = projectDownloadName(displayProject);
     return new NextResponse(Buffer.from(content), {
       headers: {
         "Content-Type": html ? "text/html; charset=utf-8" : "application/zip",

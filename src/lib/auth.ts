@@ -64,6 +64,9 @@ export async function requireUser() {
     if (returnTo && /^\/(?:[\w-]+\/)*(?:admin\/)?projects\/[a-z0-9-]{1,80}\/versions\?version=[1-9]\d{0,9}$/.test(returnTo)) {
       redirect(`/login?returnTo=${encodeURIComponent(returnTo)}`);
     }
+    if (returnTo && /^\/(?:[\w-]+\/)*(?:admin\/)?projects\/[a-z0-9-]{1,80}\/versions\?lockRequest=[0-9a-f-]{36}$/.test(returnTo)) {
+      redirect(`/login?returnTo=${encodeURIComponent(returnTo)}`);
+    }
     redirect("/login");
   }
   if (user.mustChangePassword) redirect("/change-password");

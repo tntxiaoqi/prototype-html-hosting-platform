@@ -543,7 +543,7 @@ export function ProjectsWorkspace({
   }
 
   function renderActions(project: PrototypeProject) {
-    return <ProjectActionBar projectId={project.id} name={project.name} follows={follows}
+    return <ProjectActionBar projectId={project.id} name={project.name} ownerId={project.ownerId} ownerName={project.ownerName} follows={follows}
       edit={() => openEdit(project)} share={() => openShare(project)}
       download={() => window.location.assign(downloadUrl(project))} onMessage={setMessage}
       management={{

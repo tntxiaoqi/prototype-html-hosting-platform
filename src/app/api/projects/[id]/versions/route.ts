@@ -11,7 +11,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   const { id } = await context.params;
   const access = await authorizeVersionHistory(id);
   if (access.response) return access.response;
-  return versionHistoryResponse(access.project, access.canManage);
+  return versionHistoryResponse(access.project, access.canManage, access.actorId);
 }
 
 export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -26,5 +26,5 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   const updated = await setVersionAnalysisEnabled(access.project, parsed.data.analysisEnabled, parsed.data.provider ?? "deepseek");
   if (updated === "not-found") return errorResponse("原型不存在或无权管理", 404);
   if (updated === "configuration-changed") return errorResponse("AI 服务配置已变化，请刷新版本历史后再试", 409);
-  return versionHistoryResponse(access.project, access.canManage);
+  return versionHistoryResponse(access.project, access.canManage, access.actorId);
 }

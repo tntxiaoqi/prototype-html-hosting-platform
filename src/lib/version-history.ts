@@ -11,6 +11,7 @@ import { demoStore } from "@/lib/demo-store";
 import { env, isDemoMode } from "@/lib/env";
 import { canManageProject, canViewProject } from "@/lib/project-permission";
 import { teamReviewEnabled } from "@/lib/project-review";
+import { getProjectLockState } from "@/lib/project-locking";
 import type { PrototypeProject } from "@/lib/types";
 import type { ProjectVersionHistory, VersionAnalysisStatus, VersionReport } from "@/lib/version-history-types";
 
@@ -109,10 +110,13 @@ export async function loadVersionHistory(
   };
 }
 
-export async function versionHistoryResponse(project: PrototypeProject, canManage: boolean) {
+export async function versionHistoryResponse(project: PrototypeProject, canManage: boolean, actorId?: string) {
   const history = await loadVersionHistory(project, canManage);
   if (!history) return errorResponse("原型不存在或无权查看", 404);
-  return NextResponse.json(history, { headers: { "cache-control": "private, no-store" } });
+  return NextResponse.json({
+    ...history,
+    lockState: actorId ? await getProjectLockState(project.id, actorId) : null,
+  }, { headers: { "cache-control": "private, no-store" } });
 }
 
 export async function setVersionAnalysisEnabled(project: PrototypeProject, enabled: boolean, expectedProvider?: AiProvider) {

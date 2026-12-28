@@ -101,11 +101,15 @@ function mapProject(row: Record<string, unknown>, includeSharePassword = false):
     htmlPath: String(row.html_path),
     sourceKind: (row.source_kind ?? "folder") as PrototypeProject["sourceKind"],
     sourceName: String(row.source_name ?? `${row.name}.zip`),
-    previewPath: row.preview_path ? String(row.preview_path) : null,
+    previewPath: row.effective_preview_path
+      ? String(row.effective_preview_path)
+      : row.preview_path ? String(row.preview_path) : null,
     previewUrl: row.preview_path
-      ? withBasePath(`/api/project-previews/${id}?v=${encodeURIComponent(updatedAt)}`)
+      ? withBasePath(`/api/project-previews/${id}?v=${encodeURIComponent(updatedAt)}&version=${encodeURIComponent(String(row.locked_version ?? ""))}`)
       : null,
-    previewStatus: (row.preview_status ?? (row.preview_path ? "ready" : "pending")) as PrototypeProject["previewStatus"],
+    previewStatus: (row.effective_preview_path || row.preview_path)
+      ? "ready"
+      : (row.preview_status ?? "pending") as PrototypeProject["previewStatus"],
     previewError: row.preview_error ? String(row.preview_error) : null,
     previewSize: Number(row.preview_size ?? 0),
     fileSize: Number(row.file_size),
@@ -117,6 +121,9 @@ function mapProject(row: Record<string, unknown>, includeSharePassword = false):
       ? decryptSharePassword(row.share_password_encrypted ? String(row.share_password_encrypted) : null)
       : undefined,
     shareVersion: Number(row.share_version ?? 1),
+    lockedVersion: row.locked_version == null ? null : Number(row.locked_version),
+    lockedAt: row.locked_at ? isoDate(row.locked_at) : null,
+    lockedByName: row.locked_by_name ? String(row.locked_by_name) : null,
     visitCount: Number(row.visit_count),
     createdAt: isoDate(row.created_at),
     updatedAt,
@@ -125,11 +132,16 @@ function mapProject(row: Record<string, unknown>, includeSharePassword = false):
 
 const projectSelect = `
   select p.*, u.name as owner_name, d.name as department_name, c.name as category_name,
+         locked_user.name as locked_by_name,
+         coalesce(locked_archive.preview_path, p.preview_path) as effective_preview_path,
          array(select cd.department_id from project_collaboration_departments cd
                 where cd.project_id = p.id order by cd.department_id) as collaboration_department_ids
     from projects p
     join users u on u.id = p.owner_id
     join departments d on d.id = p.department_id
+    left join users locked_user on locked_user.id = p.locked_by
+    left join project_version_archives locked_archive
+      on locked_archive.project_id = p.id and locked_archive.version = p.locked_version
     left join business_categories c on c.id = p.category_id`;
 
 export async function listProjectsForOwner(ownerId: string): Promise<PrototypeProject[]> {

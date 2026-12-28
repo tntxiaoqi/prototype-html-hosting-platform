@@ -9,6 +9,7 @@ import { query } from "@/lib/db";
 import { demoStore } from "@/lib/demo-store";
 import { env, isDemoMode } from "@/lib/env";
 import { getProjectHtml, recordProjectVisit } from "@/lib/project-content";
+import { getVersionProject } from "@/lib/version-history";
 import { getClientIp, rejectInvalidViewerOrigin } from "@/lib/security";
 import { createShareGrant, shareCookieName, verifyShareGrant } from "@/lib/share-session";
 import { attachVisitorCookie, prototypeHtmlResponse, viewerAnnotationScope, viewerAnnotationVersion, viewerMessagePage } from "@/lib/viewer-response";
@@ -49,14 +50,20 @@ export async function GET(
     const title = closedReason(decision.reason);
     return viewerMessagePage({ title, message: "请联系原型负责人获取新的分享方式。", code: 403 });
   }
+  const effectiveVersion = project.lockedVersion ?? project.currentVersion;
+  const displayProject = effectiveVersion === project.currentVersion
+    ? project
+    : await getVersionProject(project, effectiveVersion);
+  if (!displayProject) return viewerMessagePage({ title: "原型版本不存在", message: "锁定版本文件不可用。", code: 404 });
   if (request.headers.get("x-prototype-preview-capture") !== "1") {
     await recordProjectVisit(project, user?.id ?? null, user ? null : visitorId, "share");
   }
-  return prototypeHtmlResponse(await getProjectHtml(project), {
+  return prototypeHtmlResponse(await getProjectHtml(displayProject), {
     basePath: withBasePath(`/share/${encodeURIComponent(code)}/`),
     visitorId,
-    annotationVersion: viewerAnnotationVersion(request, project.currentVersion),
+    annotationVersion: viewerAnnotationVersion(request, effectiveVersion),
     annotationScope: viewerAnnotationScope(project.id, user?.id ?? `visitor:${visitorId}`),
+    prdMode: "readonly",
   });
 }
 

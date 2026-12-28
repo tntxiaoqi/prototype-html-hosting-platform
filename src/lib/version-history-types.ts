@@ -1,4 +1,5 @@
 import type { AiProvider } from "@/lib/ai-assistant-providers";
+import type { ProjectLockState } from "@/lib/project-lock-types";
 
 export interface VersionReport {
   rows: {
@@ -33,4 +34,5 @@ export interface ProjectVersionHistory {
   analysisAvailable: boolean;
   analysisProvider: AiProvider | null;
   versions: ProjectVersionSummary[];
+  lockState?: ProjectLockState | null;
 }

@@ -24,6 +24,35 @@ test("证据不完整时不把空报告显示为没有变更", async ({ page }) 
   await expect(page.getByText("未发现可报告的变更。", { exact: true })).toHaveCount(0);
 });
 
+test("历史列表区分开发版本和最新上传版本", async ({ page }) => {
+  await login(page, "admin");
+  await page.route("**/api/projects/project-1/versions", (route) => route.fulfill({ json: {
+    projectName: "客户协作工作台",
+    canManage: true,
+    analysisEnabled: false,
+    analysisAvailable: true,
+    analysisProvider: "deepseek",
+    versions: [
+      { version: 2, uploadedAt: "2026-11-20T01:00:00.000Z", uploadedBy: "演示管理员", status: "completed", viewerUrl: "/version-viewer/project-1/2/", report: null, error: null },
+      { version: 1, uploadedAt: "2026-11-19T01:00:00.000Z", uploadedBy: "产品经理", status: "initial", viewerUrl: "/version-viewer/project-1/1/", report: null, error: null },
+    ],
+    lockState: {
+      projectId: "project-1",
+      currentVersion: 2,
+      lockedVersion: 1,
+      effectiveVersion: 1,
+      responsibles: [{ id: "user-product", name: "产品经理", account: "product01", departmentId: "dept-product", departmentName: "产品中心" }],
+      pendingRequest: null,
+      myConfirmation: null,
+    },
+  } }));
+  await page.goto("/projects/project-1/versions");
+  await expect(page.getByRole("button", { name: "查看 V1 报告，开发版本" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "查看 V2 报告，当前版本" })).toBeVisible();
+  await expect(page.getByText("开发版本", { exact: true })).toBeVisible();
+  await expect(page.getByText("当前版本", { exact: true })).toBeVisible();
+});
+
 test("manager opens each version and retries an analysis from either workspace", async ({ page }) => {
   await login(page, "admin");
   const projectName = "客户协作工作台";
@@ -92,7 +121,7 @@ test("manager opens each version and retries an analysis from either workspace",
   await expect(page.getByRole("heading", { name: projectName, exact: true })).toBeVisible();
   await expect(page.getByText("当前版本", { exact: true })).toBeVisible();
   const versionChoices = page.getByRole("button", { name: /查看 V\d+ 报告/ });
-  await expect(versionChoices.first()).toHaveAccessibleName("查看 V2 报告");
+  await expect(versionChoices.first()).toHaveAccessibleName("查看 V2 报告，当前版本");
   await expect(page.getByRole("link", { name: "预览 V2" })).toHaveAttribute("href", "/version-viewer/project-1/2/");
   await expect(page.getByRole("link", { name: "预览 V1" })).toHaveAttribute("href", "/version-viewer/project-1/1/");
   await page.getByRole("combobox", { name: "版本排序" }).selectOption("oldest");

@@ -5,16 +5,26 @@ import { getCommands, getExtraCommands } from "@uiw/react-md-editor/commands-cn"
 import type { MarkdownPreviewProps } from "@uiw/react-markdown-preview";
 import { ImagePlus } from "lucide-react";
 import { useRef, useState } from "react";
-import rehypeSanitize from "rehype-sanitize";
+import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import { withBasePath } from "@/lib/app-path";
 import { documentImageAccept, documentImageReference } from "@/lib/project-document-image-path";
 import { maxDocumentImageBytes } from "@/lib/project-document-types";
 import styles from "./project-documents.module.css";
 
+const embeddedRaster = /^data:image\/(?:png|jpeg|gif|webp|avif);base64,[A-Za-z0-9+/]+={0,2}$/i;
+const markdownSchema = {
+  ...defaultSchema,
+  protocols: { ...defaultSchema.protocols, src: [...(defaultSchema.protocols?.src ?? []), "data"] },
+};
+
 function markdownPreviewOptions(sharedImages?: { projectId: string; path: string }): MarkdownPreviewProps {
   return {
     skipHtml: true,
-    rehypePlugins: [rehypeSanitize],
+    rehypePlugins: [[rehypeSanitize, markdownSchema]],
+    // The preceding sanitizer checks URL schemes on every element. Data URLs are additionally scoped to raster img sources.
+    urlTransform: (url, property, node) => /^data:/i.test(url)
+      ? (node.tagName === "img" && property === "src" && embeddedRaster.test(url) ? url : "")
+      : url,
     components: {
       img: ({ src, alt, title }) => {
         let imageSrc = src;

@@ -12,6 +12,11 @@ function preserveVersionHistoryLink(request: NextRequest) {
     const version = searchParams.get("version");
     if (version && /^[1-9]\d{0,9}$/.test(version)) {
       headers.set("x-prototype-history-return-to", `${withBasePath(pathname)}?version=${version}`);
+    } else {
+      const lockRequest = searchParams.get("lockRequest");
+      if (lockRequest && /^[0-9a-f-]{36}$/.test(lockRequest)) {
+        headers.set("x-prototype-history-return-to", `${withBasePath(pathname)}?lockRequest=${lockRequest}`);
+      }
     }
   }
   const response = NextResponse.next({ request: { headers } });

@@ -79,6 +79,32 @@ export function NotificationsInbox({ initial }: { initial: NotificationPage }) {
     }
   }
 
+  async function respondLock(item: UserNotification, action: "confirm" | "reject") {
+    const requestId = new URL(item.viewerUrl, window.location.origin).searchParams.get("lockRequest");
+    if (!requestId) return;
+    setOpeningId(item.id);
+    setError("");
+    try {
+      const response = await fetch(withBasePath(`/api/projects/${encodeURIComponent(item.projectId)}/lock-requests/${encodeURIComponent(requestId)}`), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message ?? "处理失败");
+      setData((current) => ({
+        ...current,
+        notifications: current.notifications.map((entry) => entry.id === item.id
+          ? { ...entry, readAt: new Date().toISOString() } : entry),
+      }));
+      window.dispatchEvent(new Event("notifications-read"));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "处理失败，请重试。");
+    } finally {
+      setOpeningId(null);
+    }
+  }
+
   return (
     <section className="page-panel account-panel">
       <header className="page-panel-header">
@@ -101,6 +127,12 @@ export function NotificationsInbox({ initial }: { initial: NotificationPage }) {
                     <time dateTime={item.createdAt}>{dateFormatter.format(new Date(item.createdAt))}</time>
                   </div>
                 </div>
+                {item.kind === "lock_request" && !item.readAt ? (
+                  <div className="notification-actions">
+                    <button className="ui-button ui-button-sm ui-button-primary" type="button" disabled={Boolean(openingId)} onClick={() => void respondLock(item, "confirm")}>确认</button>
+                    <button className="ui-button ui-button-sm" type="button" disabled={Boolean(openingId)} onClick={() => void respondLock(item, "reject")}>拒绝</button>
+                  </div>
+                ) : null}
                 <Link
                   className="ui-button ui-button-sm"
                   href={item.viewerUrl}

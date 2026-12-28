@@ -5,6 +5,7 @@ import { CopyProjectIdButton } from "@/components/copy-project-id-button";
 import { AccessManager } from "@/components/project-access";
 import { ProjectDocumentsLink } from "@/components/project-documents-link";
 import { ProjectFollowButton, type useProjectFollows } from "@/components/project-follow";
+import { ProjectResponsiblesManager } from "@/components/project-responsibles-manager";
 import { ProjectVersionHistoryLink } from "@/components/project-version-history-link";
 
 type ManagementActions = {
@@ -13,9 +14,11 @@ type ManagementActions = {
   remove: () => void;
 };
 
-export function ProjectActionBar({ projectId, name, follows, edit, share, download, onMessage, management, fromDepartment = false }: {
+export function ProjectActionBar({ projectId, name, ownerId, ownerName, follows, edit, share, download, onMessage, management, fromDepartment = false }: {
   projectId: string;
   name: string;
+  ownerId: string;
+  ownerName: string;
   follows: ReturnType<typeof useProjectFollows>;
   edit: () => void;
   share: () => void;
@@ -37,6 +40,7 @@ export function ProjectActionBar({ projectId, name, follows, edit, share, downlo
         )}
         <ProjectDocumentsLink projectId={projectId} fromDepartment={fromDepartment} />
         <ProjectVersionHistoryLink projectId={projectId} workspace={fromDepartment ? "/admin/projects" : "/projects"} />
+        {management && <ProjectResponsiblesManager projectId={projectId} name={name} ownerId={ownerId} ownerName={ownerName} onMessage={onMessage} />}
         <ProjectFollowButton projectId={projectId} state={follows} />
       </div>
       <div className="project-action-row project-action-row-secondary">

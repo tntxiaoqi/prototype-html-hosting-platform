@@ -258,7 +258,7 @@ export function AdminProjectsWorkspace({
       publish: () => open(project, "public"),
       remove: () => setDeleteTarget(project),
     } : undefined;
-    return <ProjectActionBar projectId={project.id} name={project.name} follows={follows}
+    return <ProjectActionBar projectId={project.id} name={project.name} ownerId={project.ownerId} ownerName={project.ownerName} follows={follows}
       edit={() => open(project, canManage ? "edit" : "tags")} share={() => void openShare(project)}
       download={() => window.location.assign(downloadUrl(project))} onMessage={setMessage}
       management={management} fromDepartment />;

@@ -24,6 +24,7 @@ import {
   UsersRound,
 } from "lucide-react";
 import { Brand } from "@/components/brand";
+import { ProjectLockPrompt } from "@/components/project-lock-prompt";
 import { withBasePath } from "@/lib/app-path";
 import type { UserProfile } from "@/lib/types";
 
@@ -314,6 +315,7 @@ export function AppShell({ user, children, showNotifications = false }: {
       >
         {children}
       </main>
+      <ProjectLockPrompt />
     </div>
   );
 }

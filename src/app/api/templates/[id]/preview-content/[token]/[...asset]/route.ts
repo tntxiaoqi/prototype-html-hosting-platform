@@ -1,8 +1,7 @@
-import { NextResponse } from "next/server";
 import { isTemplateAssetSegment } from "@/lib/template-asset-path";
 import { getTemplatePreviewBundleId, templatePreviewHeaders } from "@/lib/template-preview";
 import { getTemplateAsset, withTemplateFiles } from "@/lib/templates";
-import { assetContentType } from "@/lib/viewer-response";
+import { prototypeAssetResponse } from "@/lib/viewer-response";
 
 function notFound() {
   return new Response("模板或资源不存在，请重新打开模板预览。", {
@@ -24,9 +23,11 @@ export async function GET(
     const content = await withTemplateFiles(id, (template) => template.bundleId === bundleId
       ? getTemplateAsset(template, assetPath) : Promise.resolve(null));
     if (!content) return notFound();
-    return new NextResponse(Buffer.from(content), {
-      headers: { ...templatePreviewHeaders(request, id, token), "Content-Type": assetContentType(assetPath) },
-    });
+    const response = prototypeAssetResponse(content, assetPath, undefined, undefined, undefined, "readonly");
+    for (const [name, value] of Object.entries(templatePreviewHeaders(request, id, token))) {
+      response.headers.set(name, value);
+    }
+    return response;
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code !== "ENOENT" && error.code !== "ENOTDIR") {
       console.error("模板预览资源读取失败", id, error);

@@ -4,6 +4,48 @@
   padding: 2px;
 }
 
+.lockPanel {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.lockHint {
+  margin: 0;
+  color: #6b7a99;
+}
+
+.pendingLock {
+  display: grid;
+  gap: 10px;
+}
+
+.responsibleSummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: baseline;
+}
+
+.responsibleSummary span {
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.pendingLock {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.pendingLock p,
+.pendingLock ul {
+  margin: 0;
+}
+
 .projectName {
   margin: 0 0 16px;
   font-size: 20px;
@@ -95,6 +137,16 @@
 
 .selectVersion[aria-pressed="true"] strong {
   color: var(--primary-hover);
+}
+
+.developmentVersion {
+  border: 1px solid #a6d9cc;
+  background: var(--success-surface);
+}
+
+.developmentVersion:hover,
+.developmentVersion[aria-pressed="true"] {
+  background: var(--success-surface);
 }
 
 .versionName {

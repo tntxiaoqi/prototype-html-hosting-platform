@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowLeft, ExternalLink, RefreshCw } from "lucide-react";
+import { ArrowLeft, Check, ExternalLink, RefreshCw, UsersRound, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PagePanel } from "@/components/page-panel";
 import { withBasePath } from "@/lib/app-path";
 import { aiProviders } from "@/lib/ai-assistant-providers";
 import type { ProjectVersionHistory, ProjectVersionSummary, VersionAnalysisStatus } from "@/lib/version-history-types";
+import type { ProjectLockState } from "@/lib/project-lock-types";
 import styles from "./project-version-history.module.css";
 
 const dateFormatter = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
@@ -42,6 +43,7 @@ export function ProjectVersionHistoryPage({ projectId, workspace, initialVersion
   const [error, setError] = useState("");
   const [pollError, setPollError] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [lockState, setLockState] = useState<ProjectLockState | null>(null);
   const current = history?.versions[0];
   const selected = history?.versions.find((item) => String(item.version) === selectedVersion) ?? current;
   const pending = history?.versions.some(({ status }) => status === "queued" || status === "running") ?? false;
@@ -49,7 +51,10 @@ export function ProjectVersionHistoryPage({ projectId, workspace, initialVersion
   useEffect(() => {
     const controller = new AbortController();
     requestHistory(endpoint, { signal: controller.signal }).then((data) => {
-      if (!controller.signal.aborted) setHistory(data);
+      if (!controller.signal.aborted) {
+        setHistory(data);
+        setLockState(data.lockState ?? null);
+      }
     }).catch((cause: Error) => {
       if (!controller.signal.aborted) setError(cause.message);
     });
@@ -92,8 +97,25 @@ export function ProjectVersionHistoryPage({ projectId, workspace, initialVersion
     }
   }
 
+  async function updateLock(url: string, init: RequestInit) {
+    setError("");
+    setBusy(true);
+    try {
+      const response = await fetch(url, { cache: "no-store", ...init });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message ?? "锁定版本操作失败");
+      if (data.state) setLockState(data.state);
+      setInitialAttempt((value) => value + 1);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "锁定版本操作失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const versions = history?.versions ?? [];
   const sortedVersions = order === "oldest" ? [...versions].reverse() : versions;
+  const developmentVersion = lockState?.responsibles.length ? lockState.effectiveVersion : null;
   const retryVersion = history?.canManage && history.analysisEnabled && history.analysisAvailable &&
     (selected?.status === "failed" || selected?.status === "unconfigured" || selected?.status === "completed") ? selected.version : null;
 
@@ -113,6 +135,57 @@ export function ProjectVersionHistoryPage({ projectId, workspace, initialVersion
         ) : <p role="status">正在加载版本历史…</p> : (
           <>
             <h2 className={styles.projectName}>{history.projectName}</h2>
+            {lockState ? (
+              <section className={styles.lockPanel} aria-labelledby="lock-panel-heading">
+                <header className={styles.panelHeader}>
+                  <h3 id="lock-panel-heading"><UsersRound size={16} aria-hidden="true" />开发版本锁定</h3>
+                  <span className="status-tag status-tag-primary">
+                    {lockState.responsibles.length ? `开发版本 V${lockState.effectiveVersion}` : "未配置负责人"}
+                  </span>
+                </header>
+                <p className={styles.lockHint}>
+                  {lockState.responsibles.length
+                    ? "负责人确认完成前，原型展示保持当前开发版本。上传新版本不会自动切换展示内容。"
+                    : "配置负责人后，当前最新版本会自动作为开发基线。"}
+                </p>
+                <div className={styles.responsibleSummary}>
+                  <b>当前负责人</b>
+                  {lockState.responsibles.length
+                    ? <span>{lockState.responsibles.map((responsible) => `${responsible.name} · ${responsible.departmentName}`).join("、")}</span>
+                    : <span>暂未配置</span>}
+                </div>
+                {lockState.pendingRequest ? (
+                  <div className={styles.pendingLock}>
+                    <p>
+                      待确认：V{lockState.pendingRequest.targetVersion} · 发起人 {lockState.pendingRequest.requestedByName}
+                    </p>
+                    <ul>
+                      {lockState.pendingRequest.confirmations.map((item) => (
+                        <li key={item.userId}>{item.userName} · {item.status === "confirmed" ? "已确认" : item.status === "rejected" ? "已拒绝" : "待处理"}</li>
+                      ))}
+                    </ul>
+                    {lockState.myConfirmation === "pending" ? (
+                      <div className="button-row">
+                        <button className="ui-button ui-button-primary" type="button" disabled={busy} onClick={() => void updateLock(
+                          withBasePath(`/api/projects/${encodeURIComponent(projectId)}/lock-requests/${lockState.pendingRequest!.id}`),
+                          { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "confirm" }) },
+                        )}><Check size={14} />确认</button>
+                        <button className="ui-button" type="button" disabled={busy} onClick={() => void updateLock(
+                          withBasePath(`/api/projects/${encodeURIComponent(projectId)}/lock-requests/${lockState.pendingRequest!.id}`),
+                          { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "reject" }) },
+                        )}><X size={14} />拒绝</button>
+                      </div>
+                    ) : null}
+                    {history.canManage ? (
+                      <button className="ui-button ui-button-sm" type="button" disabled={busy} onClick={() => void updateLock(
+                        withBasePath(`/api/projects/${encodeURIComponent(projectId)}/lock-requests/${lockState.pendingRequest!.id}`),
+                        { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "cancel" }) },
+                      )}>取消请求</button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
             {history.canManage ? (
               <div className={`share-switch-row ${styles.settings}`}>
                 <div>
@@ -148,10 +221,15 @@ export function ProjectVersionHistoryPage({ projectId, workspace, initialVersion
                   </header>
                   <ol className={styles.versions} role="list">
                     {sortedVersions.map((item) => <li key={item.version} className={styles.version}>
+                      {(() => {
+                        const isDevelopmentVersion = developmentVersion === item.version;
+                        const isCurrentVersion = current?.version === item.version;
+                        return (
+                          <>
                       <button
                         type="button"
-                        className={styles.selectVersion}
-                        aria-label={`查看 V${item.version} 报告`}
+                        className={`${styles.selectVersion}${isDevelopmentVersion ? ` ${styles.developmentVersion}` : ""}`}
+                        aria-label={`查看 V${item.version} 报告${isDevelopmentVersion ? "，开发版本" : ""}${isCurrentVersion ? "，当前版本" : ""}`}
                         aria-describedby={`version-${item.version}-details version-${item.version}-status`}
                         aria-pressed={selected.version === item.version}
                         aria-controls="version-report"
@@ -159,7 +237,8 @@ export function ProjectVersionHistoryPage({ projectId, workspace, initialVersion
                       >
                         <span className={styles.versionName}>
                           <strong>V{item.version}</strong>
-                          {current?.version === item.version ? <span className="status-tag status-tag-primary">当前版本</span> : null}
+                          {isDevelopmentVersion ? <span className="status-tag status-tag-success">开发版本</span> : null}
+                          {isCurrentVersion ? <span className="status-tag status-tag-primary">当前版本</span> : null}
                         </span>
                         <span id={`version-${item.version}-details`} className={styles.versionDetails}><time dateTime={item.uploadedAt}>{dateFormatter.format(new Date(item.uploadedAt))}</time> · {item.uploadedBy}</span>
                         <span id={`version-${item.version}-status`} className={styles.versionDetails}>{statuses[item.status]}</span>
@@ -167,6 +246,20 @@ export function ProjectVersionHistoryPage({ projectId, workspace, initialVersion
                       <a className={`ui-button ui-button-sm ${styles.preview}`} href={item.reviewUrl ?? item.viewerUrl} target="_blank" rel="noreferrer" title={`预览 V${item.version}（在新标签页打开）`} aria-label={`预览 V${item.version}`}>
                         <ExternalLink size={14} aria-hidden="true" />预览
                       </a>
+                       {history.canManage && lockState?.responsibles.length && item.version !== lockState.effectiveVersion ? (
+                         <button
+                           className="ui-button ui-button-sm"
+                           type="button"
+                           disabled={busy}
+                           onClick={() => void updateLock(
+                             withBasePath(`/api/projects/${encodeURIComponent(projectId)}/lock-requests`),
+                             { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ targetVersion: item.version }) },
+                           )}
+                         >{lockState.lockedVersion ? "申请更换" : "申请锁定"}</button>
+                       ) : null}
+                          </>
+                        );
+                      })()}
                     </li>)}
                   </ol>
                 </section>

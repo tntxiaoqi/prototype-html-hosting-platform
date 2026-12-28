@@ -32,6 +32,8 @@ export async function GET(
         annotationVersion: viewerAnnotationVersion(request, version),
         annotationScope,
         teamReviewBridge,
+        prdMode: new URL(request.url).searchParams.get("prd") === "managed" && version === access.project.currentVersion
+          ? "managed" : "readonly",
       });
     }
     if (!isPrototypeEntryName(project.htmlPath) || asset.some((part) =>
@@ -45,6 +47,7 @@ export async function GET(
         annotationVersion: viewerAnnotationVersion(request, version),
         annotationScope,
         teamReviewBridge,
+        prdMode: "readonly",
       });
     }
     return prototypeAssetResponse(await getProjectAsset(project, assetPath), assetPath);

@@ -5,9 +5,10 @@ import { query } from "@/lib/db";
 import { demoStore } from "@/lib/demo-store";
 import { isDemoMode } from "@/lib/env";
 import type { AccessNotificationKind } from "@/lib/project-access-types";
+import type { LockNotificationKind } from "@/lib/project-lock-types";
 
 export interface UserNotification {
-  kind?: "annotation_mention" | AccessNotificationKind;
+  kind?: "annotation_mention" | AccessNotificationKind | LockNotificationKind;
   id: string;
   projectId: string;
   version: number;
@@ -40,7 +41,8 @@ interface NotificationRow {
 
 function mapNotification(row: NotificationRow): UserNotification {
   return {
-    ...(row.kind === "annotation_mention" || row.kind?.startsWith("access_") ? { kind: row.kind as UserNotification["kind"] } : {}),
+    ...(row.kind === "annotation_mention" || row.kind?.startsWith("access_") || row.kind?.startsWith("lock_")
+      ? { kind: row.kind as UserNotification["kind"] } : {}),
     id: row.id,
     projectId: row.project_id,
     version: row.version,

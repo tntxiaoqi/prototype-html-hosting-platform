@@ -46,8 +46,21 @@ async function claimJob() {
 
 async function findRecipient(client: PoolClient, job: Job) {
   const annotation = job.kind === "annotation_mention";
+  const locking = job.kind === "lock_request" || job.kind === "lock_succeeded" || job.kind === "lock_rejected";
   const eventJoin = annotation
     ? "join project_annotations e on e.id = n.annotation_id and e.project_id = p.id and e.deleted_at is null"
+    : locking
+    ? `join project_lock_requests e on e.id = n.lock_request_id and e.project_id = p.id
+        and ((n.kind = 'lock_request' and e.status = 'pending')
+          or (n.kind = 'lock_succeeded' and e.status = 'completed')
+          or (n.kind = 'lock_rejected' and e.status = 'rejected'))
+        join project_lock_request_confirmations c on c.request_id = e.id and c.project_id = e.project_id
+          and c.user_id = n.user_id
+          and (
+            (n.kind = 'lock_request' and c.status = 'pending')
+            or n.kind = 'lock_rejected'
+            or (n.kind = 'lock_succeeded' and c.status in ('confirmed', 'rejected'))
+          )`
     : `join project_access_requests e on e.id = n.access_request_id and e.project_id = p.id
         and ((n.kind = 'access_request' and e.status = 'pending')
           or (n.user_id = e.requester_id and n.kind = 'access_' || e.status))`;
@@ -60,7 +73,7 @@ async function findRecipient(client: PoolClient, job: Job) {
        ${eventJoin}
       where jobs.notification_id = $1 and jobs.claim_token = $2
         and jobs.status = 'running' and jobs.lease_until > clock_timestamp()
-      for share of jobs, n, u, b, p, e`,
+       for share of jobs, n, u, b, p, e${locking ? ", c" : ""}`,
     [job.notification_id, job.claim_token],
   );
   const recipient = rows[0];
