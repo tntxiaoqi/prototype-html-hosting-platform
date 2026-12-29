@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronRight, Plus, UsersRound, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Plus, UsersRound, X } from "lucide-react";
 import { AccessDialog } from "@/components/project-access";
+import { ProjectResponsiblesPicker } from "@/components/project-responsibles-picker";
 import { withBasePath } from "@/lib/app-path";
 import type { Department } from "@/lib/types";
 import type { ProjectLockState, ProjectResponsible } from "@/lib/project-lock-types";
@@ -24,28 +25,6 @@ async function requestResponsibles(projectId: string, init?: RequestInit) {
   return data;
 }
 
-function descendants(departments: Department[], rootId: string) {
-  const result = new Set([rootId]);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    departments.forEach((department) => {
-      if (department.parentId && result.has(department.parentId) && !result.has(department.id)) {
-        result.add(department.id);
-        changed = true;
-      }
-    });
-  }
-  return result;
-}
-
-function departmentChildren(departments: Department[], parentId: string | null) {
-  return departments.filter((department) =>
-    department.parentId === parentId
-    || (parentId === null && department.parentId && !departments.some((item) => item.id === department.parentId)),
-  );
-}
-
 function ResponsibleDialog({ projectId, name, ownerId, ownerName, onClose, onSaved }: {
   projectId: string;
   name: string;
@@ -57,8 +36,6 @@ function ResponsibleDialog({ projectId, name, ownerId, ownerName, onClose, onSav
   const [candidates, setCandidates] = useState<ProjectResponsible[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [activeDepartmentId, setActiveDepartmentId] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -86,46 +63,10 @@ function ResponsibleDialog({ projectId, name, ownerId, ownerName, onClose, onSav
     };
   }, [ownerId, projectId]);
 
-  const visibleDepartmentIds = useMemo(
-    () => activeDepartmentId ? descendants(departments, activeDepartmentId) : null,
-    [activeDepartmentId, departments],
-  );
-
-  const visibleCandidates = useMemo(() => {
-    const keyword = search.trim().toLocaleLowerCase();
-    return candidates.filter((candidate) => {
-      const matchesDepartment = !visibleDepartmentIds || visibleDepartmentIds.has(candidate.departmentId);
-      const matchesSearch = !keyword
-        || `${candidate.name} ${candidate.account} ${candidate.departmentName}`.toLocaleLowerCase().includes(keyword);
-      return matchesDepartment && matchesSearch;
-    });
-  }, [candidates, search, visibleDepartmentIds]);
-
   const selectedCandidates = selectedIds.map((id) =>
     candidates.find((candidate) => candidate.id === id)
     ?? (id === ownerId ? { id, name: ownerName, account: "", departmentId: "", departmentName: "上传人" } : null),
   ).filter((candidate): candidate is ProjectResponsible => Boolean(candidate));
-
-  function renderDepartments(parentId: string | null, depth = 0): React.ReactNode {
-    return departmentChildren(departments, parentId).map((department) => {
-      const hasChildren = departments.some((item) => item.parentId === department.id);
-      return (
-        <div key={department.id}>
-          <button
-            type="button"
-            className={`responsibles-department${activeDepartmentId === department.id ? " is-active" : ""}`}
-            style={{ paddingLeft: `${10 + depth * 16}px` }}
-            onClick={() => setActiveDepartmentId(department.id)}
-          >
-            {hasChildren ? <ChevronRight size={14} aria-hidden="true" /> : <span className="responsibles-department-spacer" />}
-            <span>{department.name}</span>
-            <small>{candidates.filter((candidate) => descendants(departments, department.id).has(candidate.departmentId)).length}</small>
-          </button>
-          {hasChildren ? renderDepartments(department.id, depth + 1) : null}
-        </div>
-      );
-    });
-  }
 
   async function save() {
     if (busy) return;
@@ -156,7 +97,7 @@ function ResponsibleDialog({ projectId, name, ownerId, ownerName, onClose, onSav
             <section className="responsibles-current" aria-labelledby="responsibles-current-title">
               <div className="responsibles-section-heading">
                 <b id="responsibles-current-title">当前负责人</b>
-                <button type="button" className="ui-button ui-button-sm" onClick={() => setPickerOpen((value) => !value)}>
+                <button type="button" className="ui-button ui-button-sm" onClick={() => setPickerOpen(true)} aria-haspopup="dialog">
                   <Plus size={14} aria-hidden="true" />添加负责人
                 </button>
               </div>
@@ -175,46 +116,6 @@ function ResponsibleDialog({ projectId, name, ownerId, ownerName, onClose, onSav
                 </div>
               ) : <p className="responsibles-empty">暂未选择负责人</p>}
             </section>
-            {pickerOpen ? (
-              <section className="responsibles-picker" aria-label="添加负责人">
-                <aside className="responsibles-departments">
-                  <button
-                    type="button"
-                    className={`responsibles-department${activeDepartmentId === null ? " is-active" : ""}`}
-                    onClick={() => setActiveDepartmentId(null)}
-                  >全部部门<small>{candidates.length}</small></button>
-                  {renderDepartments(null)}
-                </aside>
-                <div className="responsibles-people">
-                  <input
-                    className="ui-input"
-                    aria-label="搜索员工"
-                    placeholder="搜索姓名或账号"
-                    value={search}
-                    onChange={(event) => setSearch(event.target.value)}
-                  />
-                  <div className="responsibles-people-list" role="group" aria-label="员工列表">
-                    {visibleCandidates.length ? visibleCandidates.map((candidate) => (
-                      <label className="responsibles-option" key={candidate.id}>
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.includes(candidate.id)}
-                          onChange={(event) => setSelectedIds((current) => event.target.checked
-                            ? [...current, candidate.id]
-                            : current.filter((id) => id !== candidate.id))}
-                        />
-                        <span>
-                          <b>{candidate.name}</b>
-                          <small>{candidate.account} · {candidate.departmentName}</small>
-                        </span>
-                        {selectedIds.includes(candidate.id) ? <Check size={15} aria-hidden="true" /> : null}
-                      </label>
-                    )) : <p className="responsibles-empty">没有匹配的员工</p>}
-                  </div>
-                  <button type="button" className="ui-button ui-button-sm" onClick={() => setPickerOpen(false)}>完成添加</button>
-                </div>
-              </section>
-            ) : null}
           </>
         )}
         {error ? <p className="field-error" role="alert">{error}</p> : null}
@@ -225,6 +126,15 @@ function ResponsibleDialog({ projectId, name, ownerId, ownerName, onClose, onSav
           {busy ? "保存中…" : "保存负责人"}
         </button>
       </footer>
+      {pickerOpen ? (
+        <ProjectResponsiblesPicker
+          candidates={candidates}
+          departments={departments}
+          selectedIds={selectedIds}
+          onClose={() => setPickerOpen(false)}
+          onComplete={setSelectedIds}
+        />
+      ) : null}
     </AccessDialog>
   );
 }

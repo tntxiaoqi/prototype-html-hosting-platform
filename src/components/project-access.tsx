@@ -12,8 +12,8 @@ import styles from "./project-access.module.css";
 const format = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Shanghai" });
 const statusNames = { pending: "待审批", approved: "已通过", rejected: "已拒绝", revoked: "已撤销" };
 
-export function AccessDialog({ title, children, onClose, busy }: {
-  title: string; children: ReactNode; onClose: () => void; busy?: boolean;
+export function AccessDialog({ title, children, onClose, busy, className }: {
+  title: string; children: ReactNode; onClose: () => void; busy?: boolean; className?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -23,7 +23,7 @@ export function AccessDialog({ title, children, onClose, busy }: {
     return () => node.close();
   }, []);
   return createPortal(
-    <dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId}
+    <dialog ref={dialog} className={`${styles.dialog}${className ? ` ${className}` : ""}`} aria-labelledby={titleId}
       onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}>
       <header className="modal-header">
         <h2 className="modal-title" id={titleId}>{title}</h2>

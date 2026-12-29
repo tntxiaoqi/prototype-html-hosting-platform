@@ -2112,6 +2112,9 @@ button {
 .responsibles-dialog-body {
   display: grid;
   gap: 14px;
+  min-height: 0;
+  max-height: min(62vh, 560px);
+  overflow-y: auto;
 }
 
 .responsibles-section-heading {
@@ -2129,6 +2132,9 @@ button {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  max-height: min(22vh, 180px);
+  padding: 2px 4px 2px 0;
+  overflow-y: auto;
 }
 
 .responsibles-chip {
@@ -2181,10 +2187,59 @@ button {
 .responsibles-picker {
   display: grid;
   grid-template-columns: minmax(150px, .8fr) minmax(0, 1.2fr);
-  min-height: 280px;
+  min-height: 0;
+  height: min(52vh, 430px);
   overflow: hidden;
   border: 1px solid var(--divider);
   border-radius: 8px;
+}
+
+.responsibles-picker-dialog {
+  width: min(760px, calc(100vw - 28px));
+}
+
+.responsibles-picker-dialog-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  gap: 14px;
+  overflow: hidden;
+}
+
+.responsibles-picker-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex: none;
+  padding: 12px 14px;
+  border: 1px solid var(--divider);
+  border-radius: 8px;
+  background: var(--canvas);
+}
+
+.responsibles-picker-summary > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.responsibles-picker-summary strong {
+  color: var(--text-strong);
+  font-size: 14px;
+}
+
+.responsibles-picker-summary span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.responsibles-picker-summary b {
+  flex: none;
+  color: var(--primary);
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 .responsibles-departments {
@@ -2243,12 +2298,47 @@ button {
   padding: 8px;
 }
 
+.responsibles-people-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.responsibles-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.responsibles-search > svg {
+  position: absolute;
+  left: 10px;
+  color: var(--text-weak);
+  pointer-events: none;
+}
+
+.responsibles-search .ui-input {
+  width: 100%;
+  padding-left: 31px;
+}
+
+.responsibles-result-count {
+  flex: none;
+  color: var(--text-weak);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .responsibles-people-list {
   display: grid;
   align-content: start;
   gap: 6px;
   min-height: 0;
   overflow: auto;
+  padding: 1px 4px 1px 0;
 }
 
 .responsibles-list {
@@ -2273,6 +2363,11 @@ button {
   background: var(--primary-soft);
 }
 
+.responsibles-option.is-selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
 .responsibles-option input {
   margin-top: 3px;
 }
@@ -2294,16 +2389,37 @@ button {
   color: var(--primary);
 }
 
+.responsibles-picker-footer-count {
+  margin-right: auto;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
 @media (max-width: 560px) {
   .responsibles-picker {
     grid-template-columns: 1fr;
-    max-height: 52vh;
+    height: min(62vh, 520px);
   }
 
   .responsibles-departments {
-    max-height: 132px;
+    max-height: 156px;
     border-right: 0;
     border-bottom: 1px solid var(--divider);
+  }
+
+  .responsibles-picker-summary {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .responsibles-people-header {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .responsibles-result-count {
+    padding-left: 2px;
   }
 }
 

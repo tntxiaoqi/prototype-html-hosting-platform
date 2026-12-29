@@ -100,9 +100,16 @@ test("负责人列表弹窗默认选中上传人并支持部门搜索", async ({
   await expect(page.getByText("演示管理员", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "添加负责人" }).click();
-  await expect(page.getByRole("group", { name: "员工列表" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /产品中心/ }).first()).toBeVisible();
-  await page.getByLabel("搜索员工").fill("product01");
-  await expect(page.getByText("产品经理", { exact: true })).toBeVisible();
+  const picker = page.getByRole("dialog", { name: "添加项目负责人" });
+  await expect(picker).toBeVisible();
+  await expect(page.getByRole("heading", { name: "设置项目负责人" })).toBeVisible();
+  await expect(picker.getByRole("group", { name: "员工列表" })).toBeVisible();
+  await expect(picker.getByRole("button", { name: /产品中心/ }).first()).toBeVisible();
+  await picker.getByLabel("搜索员工").fill("product01");
+  await expect(picker.getByText("产品经理", { exact: true })).toBeVisible();
+  await picker.locator("label.responsibles-option").filter({ hasText: "产品经理" }).click();
+  await picker.getByRole("button", { name: "完成添加" }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(page.locator(".responsibles-chip").filter({ hasText: "产品经理" })).toBeVisible();
   await page.getByRole("button", { name: "取消" }).click();
 });
